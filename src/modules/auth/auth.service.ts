@@ -1,4 +1,8 @@
-import { Injectable, UnauthorizedException, ConflictException } from '@nestjs/common';
+import {
+  Injectable,
+  UnauthorizedException,
+  ConflictException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -12,9 +16,11 @@ export class AuthService {
   ) {}
 
   async register(dto: RegisterDto) {
+    const normalizedEmail = dto.email.trim().toLowerCase();
+
     // Check if email already exists
     const existingUser = await this.prisma.user.findFirst({
-      where: { email: dto.email },
+      where: { email: normalizedEmail },
     });
     if (existingUser) {
       throw new ConflictException('Email already registered');
@@ -33,7 +39,7 @@ export class AuthService {
       const user = await tx.user.create({
         data: {
           tenantId: tenant.id,
-          email: dto.email,
+          email: normalizedEmail,
           password: hashedPassword,
           role: 'ADMIN',
         },
@@ -42,10 +48,34 @@ export class AuthService {
       // 3. Seed Chart of Accounts
       await tx.account.createMany({
         data: [
-          { tenantId: tenant.id, code: '1001', name: 'Cash', type: 'ASSET', normalBalance: 'DEBIT' },
-          { tenantId: tenant.id, code: '1002', name: 'Accounts Receivable', type: 'ASSET', normalBalance: 'DEBIT' },
-          { tenantId: tenant.id, code: '2001', name: 'Deferred Revenue', type: 'LIABILITY', normalBalance: 'CREDIT' },
-          { tenantId: tenant.id, code: '4001', name: 'Subscription Revenue', type: 'REVENUE', normalBalance: 'CREDIT' },
+          {
+            tenantId: tenant.id,
+            code: '1001',
+            name: 'Cash',
+            type: 'ASSET',
+            normalBalance: 'DEBIT',
+          },
+          {
+            tenantId: tenant.id,
+            code: '1002',
+            name: 'Accounts Receivable',
+            type: 'ASSET',
+            normalBalance: 'DEBIT',
+          },
+          {
+            tenantId: tenant.id,
+            code: '2001',
+            name: 'Deferred Revenue',
+            type: 'LIABILITY',
+            normalBalance: 'CREDIT',
+          },
+          {
+            tenantId: tenant.id,
+            code: '4001',
+            name: 'Subscription Revenue',
+            type: 'REVENUE',
+            normalBalance: 'CREDIT',
+          },
         ],
       });
 
@@ -67,8 +97,9 @@ export class AuthService {
   }
 
   async login(dto: LoginDto) {
+    const normalizedEmail = dto.email.trim().toLowerCase();
     const user = await this.prisma.user.findFirst({
-      where: { email: dto.email },
+      where: { email: normalizedEmail },
     });
 
     if (!user) {
