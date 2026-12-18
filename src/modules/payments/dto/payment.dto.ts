@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { PaymentMethod } from '@prisma/client';
+import { InvoiceStatus, PaymentMethod } from '@prisma/client';
 import { Type } from 'class-transformer';
 import {
   IsDateString,
@@ -64,12 +64,30 @@ export class ListPaymentsQueryDto extends PaginationQueryDto {
   method?: PaymentMethod;
 }
 
+export class PaymentInvoiceSummaryDto {
+  @ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })
+  id: string;
+
+  @ApiProperty({ example: '500.00', type: String })
+  amount: string;
+
+  @ApiProperty({ example: InvoiceStatus.PAID, enum: InvoiceStatus })
+  status: InvoiceStatus;
+
+  @ApiProperty({ example: '2024-01-15T00:00:00.000Z' })
+  dueDate: Date;
+}
+
 export class PaymentResponseDto {
   @ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })
   id: string;
 
-  @ApiProperty({ example: '500.00' })
-  amount: any;
+  @ApiProperty({
+    example: '500.00',
+    type: String,
+    description: 'Decimal payment amount formatted as string',
+  })
+  amount: string;
 
   @ApiProperty({ example: PaymentMethod.BANK_TRANSFER, enum: PaymentMethod })
   method: PaymentMethod;
@@ -77,12 +95,15 @@ export class PaymentResponseDto {
   @ApiProperty({ example: '2024-01-10T00:00:00.000Z' })
   paidAt: Date;
 
+  @ApiPropertyOptional({ example: 'pay-req-001', nullable: true })
+  idempotencyKey?: string | null;
+
   @ApiPropertyOptional({ example: '500.00' })
   amountPaid?: string;
 
   @ApiPropertyOptional({ example: '0.00' })
   remainingBalance?: string;
 
-  @ApiProperty()
-  invoice?: any;
+  @ApiPropertyOptional({ type: () => PaymentInvoiceSummaryDto })
+  invoice?: PaymentInvoiceSummaryDto;
 }

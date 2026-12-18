@@ -20,8 +20,13 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { TenantId } from '../../common/decorators/tenant.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
+import {
+  ApiPaginatedResponse,
+  ApiStandardErrors,
+} from '../../common/swagger/api-responses.decorator';
 import { AccountingService } from './accounting.service';
 import {
+  AccountLedgerResponseDto,
   AccountResponseDto,
   JournalEntryResponseDto,
   ListJournalEntriesQueryDto,
@@ -43,6 +48,7 @@ export class AccountingController {
     description: 'Chart of accounts',
     type: [AccountResponseDto],
   })
+  @ApiStandardErrors({ badRequest: false })
   async getAccounts(@TenantId() tenantId: string) {
     return this.accountingService.getAccounts(tenantId);
   }
@@ -57,8 +63,9 @@ export class AccountingController {
   @ApiResponse({
     status: 200,
     description: 'Account ledger with running balance',
+    type: AccountLedgerResponseDto,
   })
-  @ApiResponse({ status: 404, description: 'Account not found' })
+  @ApiStandardErrors({ notFound: true })
   async getLedger(
     @TenantId() tenantId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -68,11 +75,11 @@ export class AccountingController {
 
   @Get('journal-entries')
   @ApiOperation({ summary: 'List all journal entries' })
-  @ApiResponse({
-    status: 200,
-    description: 'Paginated list of journal entries',
-    type: [JournalEntryResponseDto],
-  })
+  @ApiPaginatedResponse(
+    JournalEntryResponseDto,
+    'Paginated list of journal entries',
+  )
+  @ApiStandardErrors()
   async getJournalEntries(
     @TenantId() tenantId: string,
     @Query() query: ListJournalEntriesQueryDto,
@@ -93,7 +100,7 @@ export class AccountingController {
     description: 'Revenue recognized',
     type: RevenueRecognitionResponseDto,
   })
-  @ApiResponse({ status: 403, description: 'Forbidden — Admin role required' })
+  @ApiStandardErrors({ admin: true })
   async recognizeRevenue(
     @TenantId() tenantId: string,
     @Body() dto: RecognizeRevenueDto = {},

@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { AccountType, NormalBalance } from '@prisma/client';
 import { IsDateString, IsOptional, IsString } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
 
@@ -45,26 +46,26 @@ export class AccountResponseDto {
   name: string;
 
   @ApiProperty({
-    example: 'ASSET',
-    enum: ['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE'],
+    example: AccountType.ASSET,
+    enum: AccountType,
   })
-  type: string;
+  type: AccountType;
 
-  @ApiProperty({ example: 'DEBIT', enum: ['DEBIT', 'CREDIT'] })
-  normalBalance: string;
+  @ApiProperty({ example: NormalBalance.DEBIT, enum: NormalBalance })
+  normalBalance: NormalBalance;
 }
 
 export class JournalEntryLineResponseDto {
   @ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })
   id: string;
 
-  @ApiProperty({ example: '500.00' })
-  debit: any;
+  @ApiProperty({ example: '500.00', type: String })
+  debit: string;
 
-  @ApiProperty({ example: '0.00' })
-  credit: any;
+  @ApiProperty({ example: '0.00', type: String })
+  credit: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional({ type: () => AccountResponseDto })
   account?: AccountResponseDto;
 }
 
@@ -95,14 +96,25 @@ export class LedgerEntryDto {
   @ApiProperty({ example: 'Invoice generated for subscription abc123' })
   description: string;
 
-  @ApiProperty({ example: '500.00' })
-  debit: any;
+  @ApiProperty({ example: '500.00', type: String })
+  debit: string;
 
-  @ApiProperty({ example: '0.00' })
-  credit: any;
+  @ApiProperty({ example: '0.00', type: String })
+  credit: string;
 
-  @ApiProperty({ example: '500.00' })
-  runningBalance: any;
+  @ApiProperty({ example: '500.00', type: String })
+  runningBalance: string;
+}
+
+export class AccountLedgerResponseDto {
+  @ApiProperty({ type: AccountResponseDto })
+  account: AccountResponseDto;
+
+  @ApiProperty({ type: [LedgerEntryDto] })
+  ledger: LedgerEntryDto[];
+
+  @ApiProperty({ example: '500.00', type: String })
+  balance: string;
 }
 
 export class RevenueRecognitionResponseDto {

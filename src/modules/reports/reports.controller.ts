@@ -7,6 +7,7 @@ import {
 } from '@nestjs/swagger';
 import { TenantId } from '../../common/decorators/tenant.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { ApiStandardErrors } from '../../common/swagger/api-responses.decorator';
 import {
   BalanceSheetQueryDto,
   BalanceSheetResponseDto,
@@ -34,6 +35,7 @@ export class ReportsController {
     description: 'Income statement',
     type: IncomeStatementResponseDto,
   })
+  @ApiStandardErrors()
   async incomeStatement(
     @TenantId() tenantId: string,
     @Query() query: IncomeStatementQueryDto,
@@ -56,6 +58,7 @@ export class ReportsController {
     description: 'Balance sheet',
     type: BalanceSheetResponseDto,
   })
+  @ApiStandardErrors()
   async balanceSheet(
     @TenantId() tenantId: string,
     @Query() query: BalanceSheetQueryDto,
@@ -74,6 +77,7 @@ export class ReportsController {
     description: 'Trial balance',
     type: TrialBalanceResponseDto,
   })
+  @ApiStandardErrors()
   async trialBalance(
     @TenantId() tenantId: string,
     @Query() query: BalanceSheetQueryDto,
@@ -92,6 +96,7 @@ export class ReportsController {
     description: 'SaaS metrics',
     type: SaasMetricsResponseDto,
   })
+  @ApiStandardErrors({ badRequest: false })
   async saasMetrics(@TenantId() tenantId: string) {
     return this.reportsService.getSaasMetrics(tenantId);
   }

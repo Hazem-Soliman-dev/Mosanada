@@ -5,6 +5,8 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { ErrorResponseDto } from './common/dto/error-response.dto';
+import { PaginationMetaDto } from './common/dto/pagination.dto';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 
 export function configureApp(app: INestApplication): void {
@@ -12,7 +14,7 @@ export function configureApp(app: INestApplication): void {
 
   app.enableShutdownHooks();
 
-  // Disable CSP so Swagger UI inline auto-auth script and external favicon load cleanly
+  // Disable CSP so Swagger UI inline auto-auth script and Scalar CDN load cleanly
   app.use(helmet({ contentSecurityPolicy: false }));
 
   const corsOrigin = configService.get<string>('CORS_ORIGIN');
@@ -37,17 +39,24 @@ export function configureApp(app: INestApplication): void {
   app.useGlobalFilters(new AllExceptionsFilter());
 
   const config = new DocumentBuilder()
-    .setTitle('Mosanada SaaS')
+    .setTitle('Mosanada SaaS API')
     .setDescription(
-      `Multi-tenant SaaS backend for subscription management with double-entry bookkeeping and deferred revenue recognition.\n\n` +
-        `## Quick Start\n` +
-        `1. **Register** a tenant via POST /api/auth/register\n` +
-        `2. 🔑 **Token is set automatically** — no copy-paste needed!\n` +
-        `3. Create a **Plan**, then a **Customer**, then a **Subscription**\n` +
-        `4. **Generate Invoices** → Record **Payment** → **Recognize Revenue**\n` +
-        `5. Check **Reports** (Income Statement & Balance Sheet)\n`,
+      `Multi-tenant SaaS backend for subscription management with **double-entry bookkeeping** and **deferred revenue recognition**.\n\n` +
+        `## Documentation Portals\n` +
+        `- **Swagger UI:** [/api/docs](/api/docs) *(auto-authorizes JWT on register/login)*\n` +
+        `- **Scalar Interactive Reference:** [/api/reference](/api/reference) *(modern dark/light UI + code snippets)*\n` +
+        `- **OpenAPI 3.0 JSON:** [/api/docs-json](/api/docs-json)\n\n` +
+        `## 60-Second End-to-End Demo Flow\n` +
+        `1. **Register** a tenant via \`POST /api/auth/register\` (token is captured automatically in Swagger UI).\n` +
+        `2. Create a **Plan** (\`POST /api/plans\`), a **Customer** (\`POST /api/customers\`), and a **Subscription** (\`POST /api/subscriptions\`).\n` +
+        `3. **Generate Invoices** (\`POST /api/billing/generate-invoices\`) → DR Accounts Receivable, CR Deferred Revenue.\n` +
+        `4. **Record Partial & Final Payments** (\`POST /api/payments\` with optional \`Idempotency-Key\`) → DR Cash, CR Accounts Receivable.\n` +
+        `5. **Recognize Revenue** (\`POST /api/accounting/recognize-revenue\` with a future \`asOfDate\` for instant demo) → DR Deferred Revenue, CR Subscription Revenue.\n` +
+        `6. Inspect **Financial Reports**: Income Statement, Balance Sheet (\`balanceCheck: true\`), Trial Balance (\`isBalanced: true\`), and SaaS Metrics (MRR, ARR, churn, AR aging).\n\n` +
+        `## Multi-Tenancy & RBAC\n` +
+        `Every tenant is isolated by \`tenantId\` extracted from the JWT. Admin-only operations (team management, plan mutations, invoice generation/voiding, revenue recognition) require \`ADMIN\` role; \`MEMBER\` users have read and standard operational access.`,
     )
-    .setVersion('1.0.0')
+    .setVersion('2.0.0')
     .setLicense('MIT', 'https://opensource.org/licenses/MIT')
     .addBearerAuth()
     .addTag('Health', 'Service & database health status')
@@ -55,17 +64,28 @@ export function configureApp(app: INestApplication): void {
     .addTag('Users', 'Manage tenant team members (Admin only)')
     .addTag('Plans', 'Manage subscription plans')
     .addTag('Customers', 'Manage customers')
-    .addTag('Subscriptions', 'Manage subscriptions')
-    .addTag('Billing', 'Generate invoices')
-    .addTag('Payments', 'Record payments')
+    .addTag('Subscriptions', 'Manage subscription lifecycle')
+    .addTag(
+      'Billing',
+      'Generate recurring invoices, mark overdue, and void invoices',
+    )
+    .addTag(
+      'Payments',
+      'Record full/partial payments with Idempotency-Key support',
+    )
     .addTag(
       'Accounting',
       'Chart of accounts, ledger, journal entries, revenue recognition',
     )
-    .addTag('Reports', 'Financial reports')
+    .addTag(
+      'Reports',
+      'Income statement, balance sheet, trial balance & SaaS metrics',
+    )
     .build();
 
-  const document = SwaggerModule.createDocument(app, config);
+  const document = SwaggerModule.createDocument(app, config, {
+    extraModels: [ErrorResponseDto, PaginationMetaDto],
+  });
 
   // Custom JS that auto-captures JWT from register/login responses
   const autoAuthScript = `
@@ -94,6 +114,7 @@ export function configureApp(app: INestApplication): void {
   `;
 
   SwaggerModule.setup('api/docs', app, document, {
+    jsonDocumentUrl: 'api/docs-json',
     customSiteTitle: 'Mosanada SaaS — API Docs',
     customfavIcon: 'https://nestjs.com/img/logo-small.svg',
     customJsStr: [autoAuthScript],
@@ -105,7 +126,28 @@ export function configureApp(app: INestApplication): void {
     },
   });
 
+  const scalarHtml = `<!doctype html>
+<html>
+  <head>
+    <title>Mosanada SaaS — API Reference</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+  </head>
+  <body>
+    <script
+      id="api-reference"
+      data-url="/api/docs-json"
+      data-configuration='{"theme":"kepler","metaData":{"title":"Mosanada SaaS — API Reference"},"authentication":{"preferredSecurityScheme":"bearer"}}'
+    ></script>
+    <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference"></script>
+  </body>
+</html>`;
+
   const httpAdapter = app.getHttpAdapter();
+  httpAdapter.get('/api/reference', (_req: Request, res: Response) => {
+    res.type('text/html').send(scalarHtml);
+  });
+
   httpAdapter.get('/', (_req: Request, res: Response) => {
     res.redirect('/api/docs');
   });

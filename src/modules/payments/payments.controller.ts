@@ -17,6 +17,10 @@ import {
 import { TenantId } from '../../common/decorators/tenant.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import {
+  ApiPaginatedResponse,
+  ApiStandardErrors,
+} from '../../common/swagger/api-responses.decorator';
+import {
   CreatePaymentDto,
   ListPaymentsQueryDto,
   PaymentResponseDto,
@@ -47,12 +51,7 @@ export class PaymentsController {
     description: 'Payment recorded',
     type: PaymentResponseDto,
   })
-  @ApiResponse({ status: 404, description: 'Invoice not found' })
-  @ApiResponse({
-    status: 400,
-    description:
-      'Invoice already paid, voided, or payment exceeds remaining balance',
-  })
+  @ApiStandardErrors({ notFound: true })
   async create(
     @TenantId() tenantId: string,
     @Body() dto: CreatePaymentDto,
@@ -63,11 +62,8 @@ export class PaymentsController {
 
   @Get()
   @ApiOperation({ summary: 'List all payments' })
-  @ApiResponse({
-    status: 200,
-    description: 'Paginated list of payments',
-    type: [PaymentResponseDto],
-  })
+  @ApiPaginatedResponse(PaymentResponseDto, 'Paginated list of payments')
+  @ApiStandardErrors()
   async findAll(
     @TenantId() tenantId: string,
     @Query() query: ListPaymentsQueryDto,

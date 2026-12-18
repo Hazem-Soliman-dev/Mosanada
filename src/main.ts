@@ -12,6 +12,8 @@ async function bootstrap() {
   await app.listen(port);
   logger.log(`🚀 Mosanada SaaS is running on: http://localhost:${port}`);
   logger.log(`📚 Swagger UI: http://localhost:${port}/api/docs`);
+  logger.log(`✨ Scalar Reference: http://localhost:${port}/api/reference`);
+  logger.log(`📄 OpenAPI JSON: http://localhost:${port}/api/docs-json`);
 }
 
 void bootstrap();

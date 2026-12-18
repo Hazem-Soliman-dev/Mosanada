@@ -23,6 +23,10 @@ import { TenantId } from '../../common/decorators/tenant.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import {
+  ApiPaginatedResponse,
+  ApiStandardErrors,
+} from '../../common/swagger/api-responses.decorator';
+import {
   CreatePlanDto,
   ListPlansQueryDto,
   PlanResponseDto,
@@ -46,18 +50,15 @@ export class PlansController {
     description: 'Plan created',
     type: PlanResponseDto,
   })
-  @ApiResponse({ status: 403, description: 'Forbidden — Admin role required' })
+  @ApiStandardErrors({ admin: true })
   async create(@TenantId() tenantId: string, @Body() dto: CreatePlanDto) {
     return this.plansService.create(tenantId, dto);
   }
 
   @Get()
   @ApiOperation({ summary: 'List all plans' })
-  @ApiResponse({
-    status: 200,
-    description: 'Paginated list of plans',
-    type: [PlanResponseDto],
-  })
+  @ApiPaginatedResponse(PlanResponseDto, 'Paginated list of plans')
+  @ApiStandardErrors()
   async findAll(
     @TenantId() tenantId: string,
     @Query() query: ListPlansQueryDto,
@@ -73,7 +74,7 @@ export class PlansController {
     description: 'Plan details',
     type: PlanResponseDto,
   })
-  @ApiResponse({ status: 404, description: 'Plan not found' })
+  @ApiStandardErrors({ notFound: true })
   async findOne(
     @TenantId() tenantId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -91,8 +92,7 @@ export class PlansController {
     description: 'Plan updated',
     type: PlanResponseDto,
   })
-  @ApiResponse({ status: 403, description: 'Forbidden — Admin role required' })
-  @ApiResponse({ status: 404, description: 'Plan not found' })
+  @ApiStandardErrors({ admin: true, notFound: true })
   async update(
     @TenantId() tenantId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -107,12 +107,7 @@ export class PlansController {
   @ApiOperation({ summary: 'Delete a plan (Admin only)' })
   @ApiParam({ name: 'id', description: 'Plan ID' })
   @ApiResponse({ status: 200, description: 'Plan deleted' })
-  @ApiResponse({ status: 403, description: 'Forbidden — Admin role required' })
-  @ApiResponse({ status: 404, description: 'Plan not found' })
-  @ApiResponse({
-    status: 409,
-    description: 'Plan has existing subscriptions',
-  })
+  @ApiStandardErrors({ admin: true, notFound: true, conflict: true })
   async remove(
     @TenantId() tenantId: string,
     @Param('id', ParseUUIDPipe) id: string,

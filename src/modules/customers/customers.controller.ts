@@ -1,30 +1,34 @@
 import {
-  Controller,
-  Get,
-  Post,
-  Put,
-  Delete,
   Body,
+  Controller,
+  Delete,
+  Get,
   Param,
   ParseUUIDPipe,
+  Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
 import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
   ApiBearerAuth,
+  ApiOperation,
   ApiParam,
+  ApiResponse,
+  ApiTags,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { TenantId } from '../../common/decorators/tenant.decorator';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import {
+  ApiPaginatedResponse,
+  ApiStandardErrors,
+} from '../../common/swagger/api-responses.decorator';
 import { CustomersService } from './customers.service';
 import {
   CreateCustomerDto,
-  UpdateCustomerDto,
   CustomerResponseDto,
   ListCustomersQueryDto,
+  UpdateCustomerDto,
 } from './dto/customer.dto';
 
 @ApiTags('Customers')
@@ -41,18 +45,15 @@ export class CustomersController {
     description: 'Customer created',
     type: CustomerResponseDto,
   })
-  @ApiResponse({ status: 409, description: 'Customer email already exists' })
+  @ApiStandardErrors({ conflict: true })
   async create(@TenantId() tenantId: string, @Body() dto: CreateCustomerDto) {
     return this.customersService.create(tenantId, dto);
   }
 
   @Get()
   @ApiOperation({ summary: 'List all customers' })
-  @ApiResponse({
-    status: 200,
-    description: 'Paginated list of customers',
-    type: [CustomerResponseDto],
-  })
+  @ApiPaginatedResponse(CustomerResponseDto, 'Paginated list of customers')
+  @ApiStandardErrors()
   async findAll(
     @TenantId() tenantId: string,
     @Query() query: ListCustomersQueryDto,
@@ -68,7 +69,7 @@ export class CustomersController {
     description: 'Customer details',
     type: CustomerResponseDto,
   })
-  @ApiResponse({ status: 404, description: 'Customer not found' })
+  @ApiStandardErrors({ notFound: true })
   async findOne(
     @TenantId() tenantId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -84,6 +85,7 @@ export class CustomersController {
     description: 'Customer updated',
     type: CustomerResponseDto,
   })
+  @ApiStandardErrors({ notFound: true, conflict: true })
   async update(
     @TenantId() tenantId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -96,6 +98,7 @@ export class CustomersController {
   @ApiOperation({ summary: 'Delete a customer' })
   @ApiParam({ name: 'id', description: 'Customer ID' })
   @ApiResponse({ status: 200, description: 'Customer deleted' })
+  @ApiStandardErrors({ notFound: true, conflict: true })
   async remove(
     @TenantId() tenantId: string,
     @Param('id', ParseUUIDPipe) id: string,

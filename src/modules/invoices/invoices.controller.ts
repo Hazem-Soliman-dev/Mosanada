@@ -22,6 +22,10 @@ import { TenantId } from '../../common/decorators/tenant.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import {
+  ApiPaginatedResponse,
+  ApiStandardErrors,
+} from '../../common/swagger/api-responses.decorator';
+import {
   GenerateInvoicesDto,
   GenerateInvoicesResponseDto,
   InvoiceResponseDto,
@@ -51,7 +55,7 @@ export class InvoicesController {
     description: 'Invoices generated',
     type: GenerateInvoicesResponseDto,
   })
-  @ApiResponse({ status: 403, description: 'Forbidden — Admin role required' })
+  @ApiStandardErrors({ admin: true })
   async generateInvoices(
     @TenantId() tenantId: string,
     @Body() dto: GenerateInvoicesDto = {},
@@ -73,7 +77,7 @@ export class InvoicesController {
     description: 'Overdue check completed',
     type: MarkOverdueResponseDto,
   })
-  @ApiResponse({ status: 403, description: 'Forbidden — Admin role required' })
+  @ApiStandardErrors({ admin: true })
   async markOverdue(
     @TenantId() tenantId: string,
     @Body() dto: MarkOverdueDto = {},
@@ -84,11 +88,8 @@ export class InvoicesController {
   @Get('invoices')
   @ApiTags('Billing')
   @ApiOperation({ summary: 'List all invoices' })
-  @ApiResponse({
-    status: 200,
-    description: 'Paginated list of invoices',
-    type: [InvoiceResponseDto],
-  })
+  @ApiPaginatedResponse(InvoiceResponseDto, 'Paginated list of invoices')
+  @ApiStandardErrors()
   async findAll(
     @TenantId() tenantId: string,
     @Query() query: ListInvoicesQueryDto,
@@ -105,7 +106,7 @@ export class InvoicesController {
     description: 'Invoice details',
     type: InvoiceResponseDto,
   })
-  @ApiResponse({ status: 404, description: 'Invoice not found' })
+  @ApiStandardErrors({ notFound: true })
   async findOne(
     @TenantId() tenantId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -128,12 +129,7 @@ export class InvoicesController {
     description: 'Invoice voided',
     type: InvoiceResponseDto,
   })
-  @ApiResponse({
-    status: 400,
-    description: 'Invoice already voided, paid, or revenue recognized',
-  })
-  @ApiResponse({ status: 403, description: 'Forbidden — Admin role required' })
-  @ApiResponse({ status: 404, description: 'Invoice not found' })
+  @ApiStandardErrors({ admin: true, notFound: true })
   async voidInvoice(
     @TenantId() tenantId: string,
     @Param('id', ParseUUIDPipe) id: string,
