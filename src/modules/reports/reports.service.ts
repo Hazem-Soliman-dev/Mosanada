@@ -1,5 +1,13 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { AccountType, NormalBalance, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { ACCOUNT_CODES } from '../accounting/constants/accounts.constants';
+
+const ZERO = new Prisma.Decimal(0);
+
+function decimalToMoneyNumber(value: Prisma.Decimal): number {
+  return Number(value.toFixed(2));
+}
 
 @Injectable()
 export class ReportsService {
@@ -7,8 +15,7 @@ export class ReportsService {
 
   /**
    * Income Statement:
-   * Calculates revenue for a given date range by summing journal entry lines
-   * that credit revenue accounts within the period.
+   * Calculates revenue and expenses for a given date range using SQL groupBy aggregation.
    */
   async getIncomeStatement(
     tenantId: string,
@@ -25,67 +32,80 @@ export class ReportsService {
       );
     }
 
-    // Get revenue account(s)
-    const revenueAccounts = await this.prisma.account.findMany({
-      where: { tenantId, type: 'REVENUE' },
-    });
-    const revenueAccountIds = revenueAccounts.map((a) => a.id);
-
-    // Get expense account(s) — in case any exist
-    const expenseAccounts = await this.prisma.account.findMany({
-      where: { tenantId, type: 'EXPENSE' },
-    });
-    const expenseAccountIds = expenseAccounts.map((a) => a.id);
-
-    // Sum revenue (credits - debits on revenue accounts)
-    const revenueLines = await this.prisma.journalEntryLine.findMany({
+    const accounts = await this.prisma.account.findMany({
       where: {
-        accountId: { in: revenueAccountIds },
-        journalEntry: {
-          tenantId,
-          date: { gte: start, lte: end },
-        },
+        tenantId,
+        type: { in: [AccountType.REVENUE, AccountType.EXPENSE] },
       },
     });
 
-    let subscriptionRevenue = 0;
-    for (const line of revenueLines) {
-      subscriptionRevenue +=
-        parseFloat(line.credit.toString()) - parseFloat(line.debit.toString());
-    }
+    const accountIds = accounts.map((a) => a.id);
+    const grouped =
+      accountIds.length > 0
+        ? await this.prisma.journalEntryLine.groupBy({
+            by: ['accountId'],
+            where: {
+              accountId: { in: accountIds },
+              journalEntry: {
+                tenantId,
+                date: { gte: start, lte: end },
+              },
+            },
+            _sum: {
+              debit: true,
+              credit: true,
+            },
+          })
+        : [];
 
-    // Sum expenses (debits - credits on expense accounts)
-    const expenseLines = await this.prisma.journalEntryLine.findMany({
-      where: {
-        accountId: { in: expenseAccountIds },
-        journalEntry: {
-          tenantId,
-          date: { gte: start, lte: end },
+    const sumsByAccountId = new Map(
+      grouped.map((row) => [
+        row.accountId,
+        {
+          debit: new Prisma.Decimal(row._sum.debit ?? 0),
+          credit: new Prisma.Decimal(row._sum.credit ?? 0),
         },
-      },
-    });
+      ]),
+    );
 
-    let totalExpenses = 0;
-    for (const line of expenseLines) {
-      totalExpenses +=
-        parseFloat(line.debit.toString()) - parseFloat(line.credit.toString());
+    let subscriptionRevenue = ZERO;
+    let totalRevenue = ZERO;
+    let totalExpenses = ZERO;
+
+    for (const account of accounts) {
+      const sums = sumsByAccountId.get(account.id);
+      if (!sums) continue;
+
+      if (account.type === AccountType.REVENUE) {
+        const net = sums.credit.minus(sums.debit);
+        totalRevenue = totalRevenue.plus(net);
+        if (account.code === ACCOUNT_CODES.SUBSCRIPTION_REVENUE) {
+          subscriptionRevenue = subscriptionRevenue.plus(net);
+        }
+      } else if (account.type === AccountType.EXPENSE) {
+        const net = sums.debit.minus(sums.credit);
+        totalExpenses = totalExpenses.plus(net);
+      }
     }
 
-    const netIncome = subscriptionRevenue - totalExpenses;
+    const netIncome = totalRevenue.minus(totalExpenses);
 
     return {
       revenue: {
-        subscriptionRevenue,
+        subscriptionRevenue: decimalToMoneyNumber(subscriptionRevenue),
+        total: decimalToMoneyNumber(totalRevenue),
       },
-      expenses: totalExpenses > 0 ? { total: totalExpenses } : undefined,
-      netIncome,
+      expenses: totalExpenses.gt(0)
+        ? { total: decimalToMoneyNumber(totalExpenses) }
+        : undefined,
+      netIncome: decimalToMoneyNumber(netIncome),
     };
   }
 
   /**
    * Balance Sheet:
-   * Calculates account balances as of a given date by summing all journal entry
-   * lines up to and including that date.
+   * Calculates account balances as of a given date using a single SQL groupBy query
+   * and dynamic AccountType aggregation.
    */
   async getBalanceSheet(tenantId: string, asOfDate: string) {
     const date = new Date(asOfDate);
@@ -95,58 +115,94 @@ export class ReportsService {
       where: { tenantId },
     });
 
-    const balances: Record<string, number> = {};
+    const grouped =
+      accounts.length > 0
+        ? await this.prisma.journalEntryLine.groupBy({
+            by: ['accountId'],
+            where: {
+              journalEntry: {
+                tenantId,
+                date: { lte: date },
+              },
+            },
+            _sum: {
+              debit: true,
+              credit: true,
+            },
+          })
+        : [];
+
+    const sumsByAccountId = new Map(
+      grouped.map((row) => [
+        row.accountId,
+        {
+          debit: new Prisma.Decimal(row._sum.debit ?? 0),
+          credit: new Prisma.Decimal(row._sum.credit ?? 0),
+        },
+      ]),
+    );
+
+    const balancesByCode = new Map<string, Prisma.Decimal>();
+    let totalAssets = ZERO;
+    let totalLiabilities = ZERO;
+    let explicitEquity = ZERO;
+    let totalRevenue = ZERO;
+    let totalExpenses = ZERO;
 
     for (const account of accounts) {
-      const lines = await this.prisma.journalEntryLine.findMany({
-        where: {
-          accountId: account.id,
-          journalEntry: {
-            tenantId,
-            date: { lte: date },
-          },
-        },
-      });
+      const sums = sumsByAccountId.get(account.id);
+      const debit = sums?.debit ?? ZERO;
+      const credit = sums?.credit ?? ZERO;
 
-      let balance = 0;
-      for (const line of lines) {
-        const debit = parseFloat(line.debit.toString());
-        const credit = parseFloat(line.credit.toString());
+      const balance =
+        account.normalBalance === NormalBalance.DEBIT
+          ? debit.minus(credit)
+          : credit.minus(debit);
 
-        if (account.normalBalance === 'DEBIT') {
-          balance += debit - credit;
-        } else {
-          balance += credit - debit;
-        }
+      balancesByCode.set(account.code, balance);
+
+      switch (account.type) {
+        case AccountType.ASSET:
+          totalAssets = totalAssets.plus(balance);
+          break;
+        case AccountType.LIABILITY:
+          totalLiabilities = totalLiabilities.plus(balance);
+          break;
+        case AccountType.EQUITY:
+          explicitEquity = explicitEquity.plus(balance);
+          break;
+        case AccountType.REVENUE:
+          totalRevenue = totalRevenue.plus(balance);
+          break;
+        case AccountType.EXPENSE:
+          totalExpenses = totalExpenses.plus(balance);
+          break;
       }
-
-      balances[account.code] = balance;
     }
 
-    const cash = balances['1001'] || 0;
-    const accountsReceivable = balances['1002'] || 0;
-    const deferredRevenue = balances['2001'] || 0;
-    const subscriptionRevenue = balances['4001'] || 0;
-
-    const totalAssets = cash + accountsReceivable;
-    const totalLiabilities = deferredRevenue;
-    // Retained earnings = net income = revenue (for this simple model)
-    const retainedEarnings = subscriptionRevenue;
-    const totalEquity = retainedEarnings;
-
-    const balanceCheck =
-      Math.abs(totalAssets - (totalLiabilities + totalEquity)) < 0.01;
+    const retainedEarnings = totalRevenue.minus(totalExpenses);
+    const totalEquity = explicitEquity.plus(retainedEarnings);
+    const balanceCheck = totalAssets.equals(totalLiabilities.plus(totalEquity));
 
     return {
       assets: {
-        cash,
-        accountsReceivable,
+        cash: decimalToMoneyNumber(
+          balancesByCode.get(ACCOUNT_CODES.CASH) ?? ZERO,
+        ),
+        accountsReceivable: decimalToMoneyNumber(
+          balancesByCode.get(ACCOUNT_CODES.ACCOUNTS_RECEIVABLE) ?? ZERO,
+        ),
+        total: decimalToMoneyNumber(totalAssets),
       },
       liabilities: {
-        deferredRevenue,
+        deferredRevenue: decimalToMoneyNumber(
+          balancesByCode.get(ACCOUNT_CODES.DEFERRED_REVENUE) ?? ZERO,
+        ),
+        total: decimalToMoneyNumber(totalLiabilities),
       },
       equity: {
-        retainedEarnings,
+        retainedEarnings: decimalToMoneyNumber(retainedEarnings),
+        total: decimalToMoneyNumber(totalEquity),
       },
       balanceCheck,
     };
