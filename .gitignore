@@ -1,5 +1,24 @@
+# Dependencies
 node_modules
-# Keep environment variables out of version control
-.env
 
+# Build & coverage outputs
+dist
+coverage
+
+# Environment variables
+.env
+.env.*.local
+
+# Prisma generated
 /generated/prisma
+
+# Logs & temporary outputs
+*.log
+npm-debug.log*
+build_output*.txt
+
+# IDE & OS
+.idea
+.vscode
+.DS_Store
+Thumbs.db

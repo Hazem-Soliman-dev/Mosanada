@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 
 @Injectable()
@@ -10,10 +10,20 @@ export class ReportsService {
    * Calculates revenue for a given date range by summing journal entry lines
    * that credit revenue accounts within the period.
    */
-  async getIncomeStatement(tenantId: string, startDate: string, endDate: string) {
+  async getIncomeStatement(
+    tenantId: string,
+    startDate: string,
+    endDate: string,
+  ) {
     const start = new Date(startDate);
     const end = new Date(endDate);
     end.setHours(23, 59, 59, 999);
+
+    if (start > end) {
+      throw new BadRequestException(
+        'startDate must be before or equal to endDate',
+      );
+    }
 
     // Get revenue account(s)
     const revenueAccounts = await this.prisma.account.findMany({
@@ -40,7 +50,8 @@ export class ReportsService {
 
     let subscriptionRevenue = 0;
     for (const line of revenueLines) {
-      subscriptionRevenue += parseFloat(line.credit.toString()) - parseFloat(line.debit.toString());
+      subscriptionRevenue +=
+        parseFloat(line.credit.toString()) - parseFloat(line.debit.toString());
     }
 
     // Sum expenses (debits - credits on expense accounts)
@@ -56,7 +67,8 @@ export class ReportsService {
 
     let totalExpenses = 0;
     for (const line of expenseLines) {
-      totalExpenses += parseFloat(line.debit.toString()) - parseFloat(line.credit.toString());
+      totalExpenses +=
+        parseFloat(line.debit.toString()) - parseFloat(line.credit.toString());
     }
 
     const netIncome = subscriptionRevenue - totalExpenses;
@@ -122,7 +134,8 @@ export class ReportsService {
     const retainedEarnings = subscriptionRevenue;
     const totalEquity = retainedEarnings;
 
-    const balanceCheck = Math.abs(totalAssets - (totalLiabilities + totalEquity)) < 0.01;
+    const balanceCheck =
+      Math.abs(totalAssets - (totalLiabilities + totalEquity)) < 0.01;
 
     return {
       assets: {
