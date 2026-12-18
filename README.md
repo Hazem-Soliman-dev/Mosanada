@@ -1,13 +1,15 @@
 # 🏗️ Mosanada SaaS
 
 [![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
-[![NestJS](https://img.shields.io/badge/NestJS-v10-red.svg)](https://nestjs.com/)
+[![NestJS](https://img.shields.io/badge/NestJS-v11-red.svg)](https://nestjs.com/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue.svg)](https://typescriptlang.org/)
-[![Prisma](https://img.shields.io/badge/Prisma-ORM-2D3748.svg)](https://prisma.io/)
+[![Prisma](https://img.shields.io/badge/Prisma-v6-2D3748.svg)](https://prisma.io/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791.svg)](https://www.postgresql.org/)
+[![Railway](https://img.shields.io/badge/Deploy-Railway-0B0D0E.svg)](https://railway.app/)
 
-**Multi-tenant SaaS backend** for subscription management with **double-entry bookkeeping** and **deferred revenue recognition**.
+**Multi-tenant SaaS backend** for subscription management with **double-entry bookkeeping**, **deferred revenue recognition**, **partial payments**, **idempotent billing**, and **SaaS analytics**.
 
-Each tenant (company) manages its own customers, plans, subscriptions, invoices, and payments — fully isolated.
+Each tenant (company) manages its own team members, plans, customers, subscriptions, invoices, payments, chart of accounts, and financial reports — strictly isolated at the database query level.
 
 ---
 
@@ -15,117 +17,168 @@ Each tenant (company) manages its own customers, plans, subscriptions, invoices,
 
 | Layer | Technology |
 |-------|-----------|
-| Framework | NestJS (Node.js + TypeScript) |
-| Database | PostgreSQL (Neon.tech serverless) |
-| ORM | Prisma |
-| Auth | JWT (Passport + bcrypt) |
-| API Docs | Swagger UI (auto-opens on `/`) |
-| Deploy | Vercel (serverless) |
+| Framework | NestJS v11 (Node.js + TypeScript) |
+| Database | PostgreSQL (Railway / Neon.tech) |
+| ORM | Prisma v6 (`Prisma.Decimal` precision + SQL `groupBy` reports) |
+| Auth & RBAC | JWT (Passport + bcrypt) with `ADMIN` / `MEMBER` roles guard |
+| Security | Helmet headers, CORS allowlist, `@nestjs/throttler` rate limiting, `ParseUUIDPipe`, startup env validation |
+| API Docs | Swagger UI (`/api/docs`), Scalar Interactive Reference (`/api/reference`), OpenAPI 3.0 JSON (`/api/docs-json`) |
+| Deploy | Railway (PostgreSQL + Node service, healthcheck at `/api/health`) |
 | License | MIT |
 
 ---
 
-## 🏛️ Architecture Decisions
+## 🏛️ Architecture & Double-Entry Flow
 
-### Multi-Tenancy (Shared Database)
-All tenants share the same database with row-level isolation via `tenantId` on every table. Every query is filtered by the tenant extracted from the JWT token. This approach is cost-effective for SaaS and scales well with Neon.tech's serverless PostgreSQL.
+### Request & Multi-Tenant Pipeline
 
-### Double-Entry Bookkeeping
-Every financial transaction creates balanced journal entries (`SUM(debit) = SUM(credit)`). Three automated journal entry types:
+```mermaid
+flowchart LR
+  Req["HTTP Request"] --> Helmet["Helmet + CORS + Throttler"]
+  Helmet --> Pipe["ValidationPipe (whitelist + forbidNonWhitelisted)"]
+  Pipe --> Jwt["JwtAuthGuard -> @TenantId()"]
+  Jwt --> Rbac["RolesGuard (@Roles ADMIN)"]
+  Rbac --> Service["Domain Services (Invoices / Payments / Subscriptions)"]
+  Service --> Ledger["LedgerService (Double-Entry Invariant + Prisma.Decimal)"]
+  Ledger --> Db["PostgreSQL (tenantId indexes + FK Restrict)"]
+  Pipe --> Filter["AllExceptionsFilter (Http + Prisma P2002/P2025/P2003)"]
+```
 
-| Event | Debit | Credit |
-|-------|-------|--------|
-| Invoice Created | Accounts Receivable | Deferred Revenue |
-| Payment Received | Cash | Accounts Receivable |
-| Revenue Recognized | Deferred Revenue | Subscription Revenue |
+### Double-Entry Bookkeeping Lifecycle
 
-### Idempotent Operations
-Both invoice generation and revenue recognition are idempotent — safe to call multiple times without creating duplicates.
+```mermaid
+flowchart TD
+  Inv["POST /api/billing/generate-invoices"] -->|"DR 1002 Accounts Receivable / CR 2001 Deferred Revenue"| AR["Invoice PENDING"]
+  AR -->|"PATCH /api/invoices/:id/void (unpaid only)"| Void["DR 2001 Deferred Revenue / CR 1002 AR (VOID)"]
+  AR -->|"POST /api/payments (partial or full + Idempotency-Key)"| Pay["DR 1001 Cash / CR 1002 AR"]
+  Pay -->|"Remaining > 0"| Partial["PARTIALLY_PAID"]
+  Pay -->|"Remaining == 0"| Paid["PAID"]
+  AR -->|"POST /api/accounting/recognize-revenue (periodEnd <= asOfDate)"| Rev["DR 2001 Deferred Revenue / CR 4001 Subscription Revenue"]
+  Rev --> Reports["Income Statement, Balance Sheet, Trial Balance & SaaS Metrics"]
+```
+
+### Key Engineering Decisions
+
+- **Row-Level Multi-Tenancy & Indexes:** Every entity carries `tenantId` with composite indexes (`@@index([tenantId, ...])`), scoped on every query from the JWT `tenantId`.
+- **Centralized `LedgerService` & `Prisma.Decimal`:** All journal entries pass through `LedgerService.postJournalEntry`, which enforces `SUM(debit) === SUM(credit)` using `Prisma.Decimal` arithmetic (zero binary floating-point drift).
+- **Concurrency & Idempotency:** Invoice generation, revenue recognition (`@@unique([tenantId, referenceType, referenceId])`), payment processing (atomic conditional `updateMany` + `Idempotency-Key` header), and voiding are transaction-safe and idempotent.
+- **SQL Aggregation Reports:** Financial statements and trial balances execute single-query SQL `groupBy` aggregations rather than N+1 in-memory scans.
+- **Audit-Trail Integrity:** Child financial foreign keys use `ON DELETE RESTRICT`, and plans/customers with existing subscriptions or invoices return `409 Conflict` instead of cascading deletes.
 
 ---
 
 ## 📦 API Endpoints
 
-| Group | Endpoint | Method | Description |
-|-------|----------|--------|-------------|
-| Auth | `/api/auth/register` | POST | Register tenant + admin user |
-| Auth | `/api/auth/login` | POST | Login, get JWT |
-| Plans | `/api/plans` | CRUD | Manage subscription plans |
-| Customers | `/api/customers` | CRUD | Manage customers |
-| Subscriptions | `/api/subscriptions` | POST/GET | Create & list subscriptions |
-| Subscriptions | `/api/subscriptions/:id/cancel` | PATCH | Cancel subscription |
-| Billing | `/api/billing/generate-invoices` | POST | Generate monthly invoices |
-| Billing | `/api/invoices` | GET | List invoices |
-| Payments | `/api/payments` | POST/GET | Record payments |
-| Accounting | `/api/accounts` | GET | Chart of accounts |
-| Accounting | `/api/accounts/:id/ledger` | GET | Account ledger |
-| Accounting | `/api/journal-entries` | GET | All journal entries |
-| Accounting | `/api/accounting/recognize-revenue` | POST | Recognize deferred revenue |
-| Reports | `/api/reports/income-statement` | GET | Income statement |
-| Reports | `/api/reports/balance-sheet` | GET | Balance sheet |
+| Group | Method & Path | Access | Description |
+|-------|---------------|--------|-------------|
+| **Health** | `GET /api/health` | Public | Service uptime and PostgreSQL connectivity check |
+| **Auth** | `POST /api/auth/register` | Public | Register tenant + `ADMIN` user + seed Chart of Accounts |
+| **Auth** | `POST /api/auth/login` | Public | Login and receive JWT (`userId`, `tenantId`, `role`) |
+| **Auth** | `GET /api/auth/me` | Auth | Current authenticated user profile & tenant summary |
+| **Users** | `POST /api/users` | Admin | Invite/create a tenant user (`ADMIN` or `MEMBER`) |
+| **Users** | `GET /api/users` | Admin | Paginated list of tenant team members |
+| **Plans** | `POST /api/plans` | Admin | Create subscription plan (`MONTHLY`, `QUARTERLY`, `YEARLY`) |
+| **Plans** | `GET /api/plans` | Auth | Paginated list of plans (`?isActive=true\|false`) |
+| **Plans** | `GET /api/plans/:id` | Auth | Get plan details |
+| **Plans** | `PUT /api/plans/:id` | Admin | Update plan details |
+| **Plans** | `DELETE /api/plans/:id` | Admin | Delete unused plan (`409` if subscriptions exist) |
+| **Customers** | `POST /api/customers` | Auth | Create customer (normalized unique email per tenant) |
+| **Customers** | `GET /api/customers` | Auth | Paginated list of customers (`?search=...`) |
+| **Customers** | `GET /api/customers/:id` | Auth | Get customer details |
+| **Customers** | `PUT /api/customers/:id` | Auth | Update customer details |
+| **Customers** | `DELETE /api/customers/:id` | Auth | Delete unused customer (`409` if subscriptions/invoices exist) |
+| **Subscriptions** | `POST /api/subscriptions` | Auth | Subscribe customer to an active plan |
+| **Subscriptions** | `GET /api/subscriptions` | Auth | Paginated subscriptions (`?status=...&customerId=...`) |
+| **Subscriptions** | `GET /api/subscriptions/:id` | Auth | Get subscription details with invoices |
+| **Subscriptions** | `PATCH /api/subscriptions/:id/pause` | Auth | Pause an active subscription |
+| **Subscriptions** | `PATCH /api/subscriptions/:id/resume` | Auth | Resume a paused subscription |
+| **Subscriptions** | `PATCH /api/subscriptions/:id/change-plan` | Auth | Upgrade/downgrade to another active plan |
+| **Subscriptions** | `PATCH /api/subscriptions/:id/cancel` | Auth | Cancel subscription |
+| **Billing** | `POST /api/billing/generate-invoices` | Admin | Generate recurring invoices + auto-rollover expired periods |
+| **Billing** | `POST /api/billing/mark-overdue` | Admin | Mark past-due invoices as `OVERDUE` |
+| **Billing** | `GET /api/invoices` | Auth | Paginated invoices (`?status=...&customerId=...`) with balances |
+| **Billing** | `GET /api/invoices/:id` | Auth | Get invoice details with `amountPaid` & `remainingBalance` |
+| **Billing** | `PATCH /api/invoices/:id/void` | Admin | Void unpaid invoice & post reversing journal entry |
+| **Payments** | `POST /api/payments` | Auth | Record full/partial payment (supports `Idempotency-Key` header) |
+| **Payments** | `GET /api/payments` | Auth | Paginated payments (`?invoiceId=...&method=...`) |
+| **Accounting** | `GET /api/accounts` | Auth | Chart of accounts |
+| **Accounting** | `GET /api/accounts/:id/ledger` | Auth | Account ledger with running balance |
+| **Accounting** | `GET /api/journal-entries` | Auth | Paginated journal entries (`?referenceType=...&from=...&to=...`) |
+| **Accounting** | `POST /api/accounting/recognize-revenue` | Admin | Idempotent revenue recognition (supports optional `asOfDate`) |
+| **Reports** | `GET /api/reports/income-statement` | Auth | Revenue, expenses, and net income for date range |
+| **Reports** | `GET /api/reports/balance-sheet` | Auth | Assets, liabilities, equity, and `balanceCheck` as of date |
+| **Reports** | `GET /api/reports/trial-balance` | Auth | Per-account debits/credits and `isBalanced` check |
+| **Reports** | `GET /api/reports/saas-metrics` | Auth | MRR, ARR, subscription breakdown, churn rate & AR aging |
 
 ---
 
-## 🚀 Local Setup
+## 🧪 60-Second Interactive Demo Flow
 
-### Prerequisites
-- Node.js 18+
-- PostgreSQL (or Neon.tech free tier)
+Open **`/api/docs`** (Swagger UI — automatically captures JWT on register/login) or **`/api/reference`** (Scalar):
 
-### Steps
+1. **Register** → `POST /api/auth/register`
+2. **Create Plan** (\$500/mo) → `POST /api/plans`
+3. **Create Customer** → `POST /api/customers`
+4. **Create Subscription** → `POST /api/subscriptions`
+5. **Generate Invoices** → `POST /api/billing/generate-invoices` (`AR = $500`, `Deferred Revenue = $500`)
+6. **Partial Payment** (\$200 + `Idempotency-Key: pay-1`) → `POST /api/payments` (`PARTIALLY_PAID`, `remainingBalance = $300`)
+7. **Final Payment** (\$300 + `Idempotency-Key: pay-2`) → `POST /api/payments` (`PAID`, `Cash = $500`, `AR = $0`)
+8. **Recognize Revenue** → `POST /api/accounting/recognize-revenue` with `{ "asOfDate": "2099-01-01T00:00:00.000Z" }` (`Subscription Revenue = $500`, `Deferred Revenue = $0`)
+9. **Verify Reports** →
+   - `GET /api/reports/balance-sheet` → `balanceCheck: true`
+   - `GET /api/reports/trial-balance` → `isBalanced: true`
+   - `GET /api/reports/saas-metrics` → `mrr: 500`, `arr: 6000`
+
+---
+
+## 🚀 Local Setup & Verification
 
 ```bash
-# 1. Clone
-git clone https://github.com/your-username/mosanada-saas.git
+# 1. Clone & install
+git clone https://github.com/Hazem-Soliman-dev/mosanada-saas.git
 cd mosanada-saas
-
-# 2. Install
 npm install
 
-# 3. Configure environment
+# 2. Configure environment
 cp .env.example .env
-# Edit .env with your DATABASE_URL and JWT_SECRET
+# Set DATABASE_URL and JWT_SECRET (minimum 16 characters)
 
-# 4. Generate Prisma client
+# 3. Generate Prisma client & run migrations
 npx prisma generate
+npx prisma migrate dev
 
-# 5. Run migrations
-npx prisma migrate dev --name init
-
-# 6. Start development server
+# 4. Start development server
 npm run start:dev
 
-# 7. Open Swagger UI
-# Visit http://localhost:3000 (redirects to /api/docs)
+# 5. Open API Documentation
+# Swagger UI: http://localhost:3000/api/docs
+# Scalar UI:  http://localhost:3000/api/reference
+```
+
+Run tests and production build:
+
+```bash
+npm test
+npm run build
 ```
 
 ---
 
-## 🧪 Quick Validation Flow
+## 🚂 Deploy on Railway
 
-1. **Register** → POST `/api/auth/register`
-2. **Authorize** → Click "Authorize" in Swagger, paste JWT
-3. **Create Plan** ($500/mo) → POST `/api/plans`
-4. **Create Customer** → POST `/api/customers`
-5. **Create Subscription** → POST `/api/subscriptions`
-6. **Generate Invoices** → POST `/api/billing/generate-invoices` (1 invoice, $500)
-7. **Verify** → Balance Sheet: AR=$500, Deferred=$500
-8. **Record Payment** → POST `/api/payments`
-9. **Verify** → Balance Sheet: Cash=$500, AR=$0
-10. **Recognize Revenue** → POST `/api/accounting/recognize-revenue`
-11. **Verify** → Income Statement: Revenue=$500, Balance Sheet balances ✅
-12. **Register 2nd Tenant** → Verify data isolation
-
----
-
-## 🌐 Deploy to Vercel
-
-1. Create a [Neon.tech](https://neon.tech) free PostgreSQL database
-2. Push code to GitHub
-3. Import project in [Vercel](https://vercel.com)
-4. Set environment variables: `DATABASE_URL`, `JWT_SECRET`
-5. Build command: `npx prisma generate && npm run build`
-6. Add postbuild script for migrations
+1. Create a Railway project with a **PostgreSQL** service (or connect an external Neon PostgreSQL URL).
+2. Connect your GitHub repository to a Railway Node.js service.
+3. Configure environment variables:
+   - `DATABASE_URL` — PostgreSQL connection string
+   - `JWT_SECRET` — **required**, at least 16 characters
+   - `NODE_ENV=production`
+   - `CORS_ORIGIN` — optional comma-separated allowed origins (defaults to `*`)
+   - `THROTTLE_TTL_MS` / `THROTTLE_LIMIT` — optional rate-limit overrides (defaults `60000` ms / `100` reqs)
+4. Set build & start commands:
+   - **Build Command:** `npm run build`
+   - **Pre-deploy / Migration Command:** `npx prisma migrate deploy`
+   - **Start Command:** `npm run start:prod`
+5. Set Railway Healthcheck Path to **`/api/health`**.
 
 ---
 
