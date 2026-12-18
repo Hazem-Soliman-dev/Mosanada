@@ -11,6 +11,10 @@ import { TenantId } from '../../common/decorators/tenant.decorator';
 import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
+import {
+  ApiPaginatedResponse,
+  ApiStandardErrors,
+} from '../../common/swagger/api-responses.decorator';
 import { CreateUserDto, UserResponseDto } from './dto/user.dto';
 import { UsersService } from './users.service';
 
@@ -32,8 +36,7 @@ export class UsersController {
     description: 'User created',
     type: UserResponseDto,
   })
-  @ApiResponse({ status: 403, description: 'Forbidden — Admin role required' })
-  @ApiResponse({ status: 409, description: 'Email already registered' })
+  @ApiStandardErrors({ admin: true, conflict: true })
   async create(@TenantId() tenantId: string, @Body() dto: CreateUserDto) {
     return this.usersService.create(tenantId, dto);
   }
@@ -44,11 +47,8 @@ export class UsersController {
     description:
       'Returns paginated users belonging to the authenticated tenant.',
   })
-  @ApiResponse({
-    status: 200,
-    description: 'Paginated list of tenant users',
-  })
-  @ApiResponse({ status: 403, description: 'Forbidden — Admin role required' })
+  @ApiPaginatedResponse(UserResponseDto, 'Paginated list of tenant users')
+  @ApiStandardErrors({ admin: true })
   async findAll(
     @TenantId() tenantId: string,
     @Query() query: PaginationQueryDto,

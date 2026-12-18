@@ -1,18 +1,18 @@
 import {
+  Body,
   Controller,
   Get,
-  Post,
-  Body,
   HttpCode,
   HttpStatus,
+  Post,
   UseGuards,
 } from '@nestjs/common';
 import {
-  ApiTags,
+  ApiBearerAuth,
+  ApiBody,
   ApiOperation,
   ApiResponse,
-  ApiBody,
-  ApiBearerAuth,
+  ApiTags,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import {
@@ -20,12 +20,13 @@ import {
   type JwtPayload,
 } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { ApiStandardErrors } from '../../common/swagger/api-responses.decorator';
 import { AuthService } from './auth.service';
 import {
-  RegisterDto,
-  LoginDto,
   AuthResponseDto,
   CurrentUserProfileDto,
+  LoginDto,
+  RegisterDto,
 } from './dto/auth.dto';
 
 @ApiTags('Auth')
@@ -46,7 +47,7 @@ export class AuthController {
     description: 'Tenant registered successfully',
     type: AuthResponseDto,
   })
-  @ApiResponse({ status: 409, description: 'Email already registered' })
+  @ApiStandardErrors({ auth: false, conflict: true, rateLimited: true })
   async register(@Body() dto: RegisterDto): Promise<AuthResponseDto> {
     return this.authService.register(dto);
   }
@@ -65,7 +66,7 @@ export class AuthController {
     description: 'Login successful',
     type: AuthResponseDto,
   })
-  @ApiResponse({ status: 401, description: 'Invalid credentials' })
+  @ApiStandardErrors({ auth: true, rateLimited: true })
   async login(@Body() dto: LoginDto): Promise<AuthResponseDto> {
     return this.authService.login(dto);
   }
@@ -82,7 +83,7 @@ export class AuthController {
     description: 'Authenticated user profile',
     type: CurrentUserProfileDto,
   })
-  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiStandardErrors({ auth: true, notFound: true, badRequest: false })
   async me(@CurrentUser() user: JwtPayload): Promise<CurrentUserProfileDto> {
     return this.authService.getProfile(user.userId, user.tenantId);
   }

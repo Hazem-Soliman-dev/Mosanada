@@ -24,18 +24,31 @@ export class BalanceSheetQueryDto {
   asOfDate: string;
 }
 
+export class RevenueBreakdownDto {
+  @ApiProperty({ example: 5000 })
+  subscriptionRevenue: number;
+
+  @ApiProperty({ example: 5000 })
+  total: number;
+}
+
+export class ExpenseSummaryDto {
+  @ApiProperty({ example: 0 })
+  total: number;
+}
+
 export class IncomeStatementResponseDto {
   @ApiProperty({
-    example: { subscriptionRevenue: 5000, total: 5000 },
+    type: RevenueBreakdownDto,
     description: 'Revenue breakdown',
   })
-  revenue: { subscriptionRevenue: number; total: number };
+  revenue: RevenueBreakdownDto;
 
   @ApiPropertyOptional({
-    example: { total: 0 },
+    type: ExpenseSummaryDto,
     description: 'Expense totals (omitted when zero)',
   })
-  expenses?: { total: number };
+  expenses?: ExpenseSummaryDto;
 
   @ApiProperty({
     example: 5000,
@@ -44,24 +57,51 @@ export class IncomeStatementResponseDto {
   netIncome: number;
 }
 
+export class AssetsSummaryDto {
+  @ApiProperty({ example: 5000 })
+  cash: number;
+
+  @ApiProperty({ example: 0 })
+  accountsReceivable: number;
+
+  @ApiProperty({ example: 5000 })
+  total: number;
+}
+
+export class LiabilitiesSummaryDto {
+  @ApiProperty({ example: 0 })
+  deferredRevenue: number;
+
+  @ApiProperty({ example: 0 })
+  total: number;
+}
+
+export class EquitySummaryDto {
+  @ApiProperty({ example: 5000 })
+  retainedEarnings: number;
+
+  @ApiProperty({ example: 5000 })
+  total: number;
+}
+
 export class BalanceSheetResponseDto {
   @ApiProperty({
-    example: { cash: 5000, accountsReceivable: 0, total: 5000 },
+    type: AssetsSummaryDto,
     description: 'Asset accounts',
   })
-  assets: { cash: number; accountsReceivable: number; total: number };
+  assets: AssetsSummaryDto;
 
   @ApiProperty({
-    example: { deferredRevenue: 0, total: 0 },
+    type: LiabilitiesSummaryDto,
     description: 'Liability accounts',
   })
-  liabilities: { deferredRevenue: number; total: number };
+  liabilities: LiabilitiesSummaryDto;
 
   @ApiProperty({
-    example: { retainedEarnings: 5000, total: 5000 },
+    type: EquitySummaryDto,
     description: 'Equity (explicit equity + retained earnings)',
   })
-  equity: { retainedEarnings: number; total: number };
+  equity: EquitySummaryDto;
 
   @ApiProperty({
     example: true,

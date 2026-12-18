@@ -1,7 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { InvoiceStatus } from '@prisma/client';
+import { InvoiceStatus, PaymentMethod } from '@prisma/client';
 import { IsDateString, IsEnum, IsOptional, IsUUID } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
+import { CustomerResponseDto } from '../../customers/dto/customer.dto';
+import { SubscriptionResponseDto } from '../../subscriptions/dto/subscription.dto';
 
 export class GenerateInvoicesDto {
   @ApiPropertyOptional({
@@ -41,12 +43,30 @@ export class ListInvoicesQueryDto extends PaginationQueryDto {
   customerId?: string;
 }
 
+export class InvoicePaymentSummaryDto {
+  @ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })
+  id: string;
+
+  @ApiProperty({ example: '250.00', type: String })
+  amount: string;
+
+  @ApiProperty({ example: PaymentMethod.BANK_TRANSFER, enum: PaymentMethod })
+  method: PaymentMethod;
+
+  @ApiProperty({ example: '2024-01-10T00:00:00.000Z' })
+  paidAt: Date;
+}
+
 export class InvoiceResponseDto {
   @ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })
   id: string;
 
-  @ApiProperty({ example: '500.00' })
-  amount: any;
+  @ApiProperty({
+    example: '500.00',
+    type: String,
+    description: 'Decimal invoice amount formatted as string',
+  })
+  amount: string;
 
   @ApiProperty({ example: InvoiceStatus.PENDING, enum: InvoiceStatus })
   status: InvoiceStatus;
@@ -60,8 +80,8 @@ export class InvoiceResponseDto {
   @ApiProperty({ example: '2024-01-15T00:00:00.000Z' })
   dueDate: Date;
 
-  @ApiPropertyOptional({ example: '2024-01-10T00:00:00.000Z' })
-  paidAt?: Date;
+  @ApiPropertyOptional({ example: '2024-01-10T00:00:00.000Z', nullable: true })
+  paidAt?: Date | null;
 
   @ApiPropertyOptional({ example: '250.00' })
   amountPaid?: string;
@@ -69,11 +89,14 @@ export class InvoiceResponseDto {
   @ApiPropertyOptional({ example: '250.00' })
   remainingBalance?: string;
 
-  @ApiProperty()
-  subscription?: any;
+  @ApiPropertyOptional({ type: () => SubscriptionResponseDto })
+  subscription?: SubscriptionResponseDto;
 
-  @ApiProperty()
-  customer?: any;
+  @ApiPropertyOptional({ type: () => CustomerResponseDto })
+  customer?: CustomerResponseDto;
+
+  @ApiPropertyOptional({ type: () => [InvoicePaymentSummaryDto] })
+  payments?: InvoicePaymentSummaryDto[];
 }
 
 export class GenerateInvoicesResponseDto {

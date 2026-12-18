@@ -19,6 +19,10 @@ import {
 import { TenantId } from '../../common/decorators/tenant.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import {
+  ApiPaginatedResponse,
+  ApiStandardErrors,
+} from '../../common/swagger/api-responses.decorator';
+import {
   ChangeSubscriptionPlanDto,
   CreateSubscriptionDto,
   ListSubscriptionsQueryDto,
@@ -43,7 +47,7 @@ export class SubscriptionsController {
     description: 'Subscription created',
     type: SubscriptionResponseDto,
   })
-  @ApiResponse({ status: 404, description: 'Customer or Plan not found' })
+  @ApiStandardErrors({ notFound: true })
   async create(
     @TenantId() tenantId: string,
     @Body() dto: CreateSubscriptionDto,
@@ -53,11 +57,11 @@ export class SubscriptionsController {
 
   @Get()
   @ApiOperation({ summary: 'List all subscriptions' })
-  @ApiResponse({
-    status: 200,
-    description: 'Paginated list of subscriptions',
-    type: [SubscriptionResponseDto],
-  })
+  @ApiPaginatedResponse(
+    SubscriptionResponseDto,
+    'Paginated list of subscriptions',
+  )
+  @ApiStandardErrors()
   async findAll(
     @TenantId() tenantId: string,
     @Query() query: ListSubscriptionsQueryDto,
@@ -73,7 +77,7 @@ export class SubscriptionsController {
     description: 'Subscription details',
     type: SubscriptionResponseDto,
   })
-  @ApiResponse({ status: 404, description: 'Subscription not found' })
+  @ApiStandardErrors({ notFound: true })
   async findOne(
     @TenantId() tenantId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -89,8 +93,7 @@ export class SubscriptionsController {
     description: 'Subscription paused',
     type: SubscriptionResponseDto,
   })
-  @ApiResponse({ status: 400, description: 'Subscription is not active' })
-  @ApiResponse({ status: 404, description: 'Subscription not found' })
+  @ApiStandardErrors({ notFound: true })
   async pause(
     @TenantId() tenantId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -106,8 +109,7 @@ export class SubscriptionsController {
     description: 'Subscription resumed',
     type: SubscriptionResponseDto,
   })
-  @ApiResponse({ status: 400, description: 'Subscription is not paused' })
-  @ApiResponse({ status: 404, description: 'Subscription not found' })
+  @ApiStandardErrors({ notFound: true })
   async resume(
     @TenantId() tenantId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -123,14 +125,7 @@ export class SubscriptionsController {
     description: 'Subscription plan changed',
     type: SubscriptionResponseDto,
   })
-  @ApiResponse({
-    status: 400,
-    description: 'Invalid status or already on target plan',
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'Subscription or target plan not found',
-  })
+  @ApiStandardErrors({ notFound: true })
   async changePlan(
     @TenantId() tenantId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -147,8 +142,7 @@ export class SubscriptionsController {
     description: 'Subscription cancelled',
     type: SubscriptionResponseDto,
   })
-  @ApiResponse({ status: 404, description: 'Subscription not found' })
-  @ApiResponse({ status: 400, description: 'Already cancelled' })
+  @ApiStandardErrors({ notFound: true })
   async cancel(
     @TenantId() tenantId: string,
     @Param('id', ParseUUIDPipe) id: string,

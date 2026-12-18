@@ -9,6 +9,8 @@ import {
   IsUUID,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
+import { CustomerResponseDto } from '../../customers/dto/customer.dto';
+import { PlanResponseDto } from '../../plans/dto/plan.dto';
 
 export class CreateSubscriptionDto {
   @ApiProperty({
@@ -66,8 +68,8 @@ export class SubscriptionResponseDto {
   @ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })
   id: string;
 
-  @ApiProperty({ example: 'ACTIVE' })
-  status: string;
+  @ApiProperty({ example: SubscriptionStatus.ACTIVE, enum: SubscriptionStatus })
+  status: SubscriptionStatus;
 
   @ApiProperty({ example: '2024-01-01T00:00:00.000Z' })
   startDate: Date;
@@ -78,12 +80,12 @@ export class SubscriptionResponseDto {
   @ApiProperty({ example: '2024-01-31T23:59:59.999Z' })
   currentPeriodEnd: Date;
 
-  @ApiPropertyOptional()
-  cancelledAt?: Date;
+  @ApiPropertyOptional({ nullable: true })
+  cancelledAt?: Date | null;
 
-  @ApiProperty()
-  customer?: any;
+  @ApiPropertyOptional({ type: () => CustomerResponseDto })
+  customer?: CustomerResponseDto;
 
-  @ApiProperty()
-  plan?: any;
+  @ApiPropertyOptional({ type: () => PlanResponseDto })
+  plan?: PlanResponseDto;
 }

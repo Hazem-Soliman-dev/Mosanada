@@ -83,8 +83,12 @@ export class PlanResponseDto {
   @ApiProperty({ example: 'Professional Plan' })
   name: string;
 
-  @ApiProperty({ example: '500.00' })
-  price: any;
+  @ApiProperty({
+    example: '500.00',
+    type: String,
+    description: 'Decimal price formatted as string',
+  })
+  price: string;
 
   @ApiProperty({ example: BillingCycle.MONTHLY, enum: BillingCycle })
   billingCycle: BillingCycle;
