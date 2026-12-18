@@ -89,6 +89,7 @@ model User {
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, email])
+  @@index([tenantId])
 }
 
 model Plan {
@@ -104,6 +105,9 @@ model Plan {
 
   tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   subscriptions Subscription[]
+
+  @@index([tenantId])
+  @@index([tenantId, isActive])
 }
 
 model Customer {
@@ -121,6 +125,7 @@ model Customer {
   invoices      Invoice[]
 
   @@unique([tenantId, email])
+  @@index([tenantId])
 }
 
 model Subscription {
@@ -138,9 +143,12 @@ model Subscription {
   updatedAt DateTime @updatedAt
 
   tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  plan     Plan     @relation(fields: [planId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  plan     Plan     @relation(fields: [planId], references: [id], onDelete: Restrict)
   invoices Invoice[]
+
+  @@index([tenantId, status])
+  @@index([tenantId, customerId])
 }
 
 model Invoice {
@@ -159,11 +167,14 @@ model Invoice {
   updatedAt DateTime @updatedAt
 
   tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
-  customer     Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  customer     Customer     @relation(fields: [customerId], references: [id], onDelete: Restrict)
   payments     Payment[]
 
   @@unique([subscriptionId, periodStart, periodEnd])
+  @@index([tenantId, status])
+  @@index([tenantId, periodEnd])
+  @@index([tenantId, customerId])
 }
 
 model Payment {
@@ -178,7 +189,9 @@ model Payment {
   updatedAt DateTime @updatedAt
 
   tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, invoiceId])
 }
 
 model Account {
@@ -196,6 +209,7 @@ model Account {
   journalEntryLines JournalEntryLine[]
 
   @@unique([tenantId, code])
+  @@index([tenantId, type])
 }
 
 model JournalEntry {
@@ -211,6 +225,9 @@ model JournalEntry {
 
   tenant Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   lines  JournalEntryLine[]
+
+  @@unique([tenantId, referenceType, referenceId])
+  @@index([tenantId, date])
 }
 
 model JournalEntryLine {
@@ -221,5 +238,8 @@ model JournalEntryLine {
   credit         Decimal @default(0) @db.Decimal(12, 2)
 
   journalEntry JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
-  account      Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account      Account      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([accountId])
+  @@index([journalEntryId])
 }
