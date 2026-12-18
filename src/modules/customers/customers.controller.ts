@@ -7,6 +7,7 @@ import {
   Body,
   Param,
   ParseUUIDPipe,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -23,6 +24,7 @@ import {
   CreateCustomerDto,
   UpdateCustomerDto,
   CustomerResponseDto,
+  ListCustomersQueryDto,
 } from './dto/customer.dto';
 
 @ApiTags('Customers')
@@ -48,11 +50,14 @@ export class CustomersController {
   @ApiOperation({ summary: 'List all customers' })
   @ApiResponse({
     status: 200,
-    description: 'List of customers',
+    description: 'Paginated list of customers',
     type: [CustomerResponseDto],
   })
-  async findAll(@TenantId() tenantId: string) {
-    return this.customersService.findAll(tenantId);
+  async findAll(
+    @TenantId() tenantId: string,
+    @Query() query: ListCustomersQueryDto,
+  ) {
+    return this.customersService.findAll(tenantId, query);
   }
 
   @Get(':id')

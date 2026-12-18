@@ -1,10 +1,16 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InvoiceStatus, NormalBalance, Prisma } from '@prisma/client';
+import { buildPaginatedResponse } from '../../common/dto/pagination.dto';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   ACCOUNT_CODES,
   JOURNAL_REFERENCE_TYPES,
 } from './constants/accounts.constants';
+import { ListJournalEntriesQueryDto } from './dto/accounting.dto';
 import { LedgerService } from './ledger.service';
 
 @Injectable()
@@ -75,30 +81,65 @@ export class AccountingService {
 
   // ─── Journal Entries ────────────────────────────────────
 
-  async getJournalEntries(tenantId: string) {
-    return this.prisma.journalEntry.findMany({
-      where: { tenantId },
-      include: {
-        lines: {
-          include: { account: true },
+  async getJournalEntries(tenantId: string, query: ListJournalEntriesQueryDto) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const skip = (page - 1) * limit;
+
+    const fromDate = query.from ? new Date(query.from) : undefined;
+    const toDate = query.to ? new Date(query.to) : undefined;
+    if (toDate) {
+      toDate.setHours(23, 59, 59, 999);
+    }
+    if (fromDate && toDate && fromDate > toDate) {
+      throw new BadRequestException(
+        'from date must be before or equal to to date',
+      );
+    }
+
+    const where: Prisma.JournalEntryWhereInput = {
+      tenantId,
+      ...(query.referenceType ? { referenceType: query.referenceType } : {}),
+      ...(fromDate || toDate
+        ? {
+            date: {
+              ...(fromDate ? { gte: fromDate } : {}),
+              ...(toDate ? { lte: toDate } : {}),
+            },
+          }
+        : {}),
+    };
+
+    const [entries, total] = await Promise.all([
+      this.prisma.journalEntry.findMany({
+        where,
+        include: {
+          lines: {
+            include: { account: true },
+          },
         },
-      },
-      orderBy: { date: 'desc' },
-    });
+        orderBy: { date: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.journalEntry.count({ where }),
+    ]);
+
+    return buildPaginatedResponse(entries, total, page, limit);
   }
 
   // ─── Revenue Recognition ───────────────────────────────
 
   /**
    * End-of-month revenue recognition. IDEMPOTENT.
-   * For invoices whose period has ended (periodEnd <= now) and
+   * For invoices whose period has ended (periodEnd <= asOfDate) and
    * haven't been recognized yet (no REVENUE_RECOGNITION journal entry),
    * creates:
    *   DR  Deferred Revenue     $X
    *   CR  Subscription Revenue  $X
    */
-  async recognizeRevenue(tenantId: string) {
-    const now = new Date();
+  async recognizeRevenue(tenantId: string, asOfDate?: string) {
+    const recognitionDate = asOfDate ? new Date(asOfDate) : new Date();
 
     const accounts = await this.ledgerService.getAccountsByCodes(
       this.prisma,
@@ -108,16 +149,14 @@ export class AccountingService {
     const deferredRevenueAccount = accounts[ACCOUNT_CODES.DEFERRED_REVENUE];
     const revenueAccount = accounts[ACCOUNT_CODES.SUBSCRIPTION_REVENUE];
 
-    // Find all invoices with periodEnd <= now that belong to this tenant
     const invoices = await this.prisma.invoice.findMany({
       where: {
         tenantId,
-        periodEnd: { lte: now },
+        periodEnd: { lte: recognitionDate },
         status: { not: InvoiceStatus.VOID },
       },
     });
 
-    // Find which invoices already have a revenue recognition journal entry
     const existingRecognitions = await this.prisma.journalEntry.findMany({
       where: {
         tenantId,
@@ -143,7 +182,7 @@ export class AccountingService {
         await this.prisma.$transaction(async (tx) => {
           await this.ledgerService.postJournalEntry(tx, {
             tenantId,
-            date: now,
+            date: recognitionDate,
             description: `Revenue recognized for invoice ${invoice.id}`,
             referenceType: JOURNAL_REFERENCE_TYPES.REVENUE_RECOGNITION,
             referenceId: invoice.id,

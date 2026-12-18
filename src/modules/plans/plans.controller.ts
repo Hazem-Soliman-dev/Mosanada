@@ -1,25 +1,34 @@
 import {
-  Controller,
-  Get,
-  Post,
-  Put,
-  Delete,
   Body,
+  Controller,
+  Delete,
+  Get,
   Param,
   ParseUUIDPipe,
+  Post,
+  Put,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
   ApiBearerAuth,
+  ApiOperation,
   ApiParam,
+  ApiResponse,
+  ApiTags,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { Role } from '@prisma/client';
+import { Roles } from '../../common/decorators/roles.decorator';
 import { TenantId } from '../../common/decorators/tenant.decorator';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import {
+  CreatePlanDto,
+  ListPlansQueryDto,
+  PlanResponseDto,
+  UpdatePlanDto,
+} from './dto/plan.dto';
 import { PlansService } from './plans.service';
-import { CreatePlanDto, UpdatePlanDto, PlanResponseDto } from './dto/plan.dto';
 
 @ApiTags('Plans')
 @ApiBearerAuth()
@@ -29,12 +38,15 @@ export class PlansController {
   constructor(private plansService: PlansService) {}
 
   @Post()
-  @ApiOperation({ summary: 'Create a new plan' })
+  @UseGuards(RolesGuard)
+  @Roles(Role.ADMIN)
+  @ApiOperation({ summary: 'Create a new plan (Admin only)' })
   @ApiResponse({
     status: 201,
     description: 'Plan created',
     type: PlanResponseDto,
   })
+  @ApiResponse({ status: 403, description: 'Forbidden — Admin role required' })
   async create(@TenantId() tenantId: string, @Body() dto: CreatePlanDto) {
     return this.plansService.create(tenantId, dto);
   }
@@ -43,11 +55,14 @@ export class PlansController {
   @ApiOperation({ summary: 'List all plans' })
   @ApiResponse({
     status: 200,
-    description: 'List of plans',
+    description: 'Paginated list of plans',
     type: [PlanResponseDto],
   })
-  async findAll(@TenantId() tenantId: string) {
-    return this.plansService.findAll(tenantId);
+  async findAll(
+    @TenantId() tenantId: string,
+    @Query() query: ListPlansQueryDto,
+  ) {
+    return this.plansService.findAll(tenantId, query);
   }
 
   @Get(':id')
@@ -67,13 +82,16 @@ export class PlansController {
   }
 
   @Put(':id')
-  @ApiOperation({ summary: 'Update a plan' })
+  @UseGuards(RolesGuard)
+  @Roles(Role.ADMIN)
+  @ApiOperation({ summary: 'Update a plan (Admin only)' })
   @ApiParam({ name: 'id', description: 'Plan ID' })
   @ApiResponse({
     status: 200,
     description: 'Plan updated',
     type: PlanResponseDto,
   })
+  @ApiResponse({ status: 403, description: 'Forbidden — Admin role required' })
   @ApiResponse({ status: 404, description: 'Plan not found' })
   async update(
     @TenantId() tenantId: string,
@@ -84,10 +102,17 @@ export class PlansController {
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Delete a plan' })
+  @UseGuards(RolesGuard)
+  @Roles(Role.ADMIN)
+  @ApiOperation({ summary: 'Delete a plan (Admin only)' })
   @ApiParam({ name: 'id', description: 'Plan ID' })
   @ApiResponse({ status: 200, description: 'Plan deleted' })
+  @ApiResponse({ status: 403, description: 'Forbidden — Admin role required' })
   @ApiResponse({ status: 404, description: 'Plan not found' })
+  @ApiResponse({
+    status: 409,
+    description: 'Plan has existing subscriptions',
+  })
   async remove(
     @TenantId() tenantId: string,
     @Param('id', ParseUUIDPipe) id: string,
