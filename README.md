@@ -1,5 +1,6 @@
 # 🏗️ Mosanada SaaS
 
+[![CI](https://github.com/Hazem-Soliman-dev/mosanada-saas/actions/workflows/ci.yml/badge.svg)](https://github.com/Hazem-Soliman-dev/mosanada-saas/actions/workflows/ci.yml)
 [![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
 [![NestJS](https://img.shields.io/badge/NestJS-v11-red.svg)](https://nestjs.com/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue.svg)](https://typescriptlang.org/)
@@ -158,7 +159,9 @@ npm run start:dev
 Run tests and production build:
 
 ```bash
+npm run lint:check
 npm test
+npm run test:e2e
 npm run build
 ```
 
