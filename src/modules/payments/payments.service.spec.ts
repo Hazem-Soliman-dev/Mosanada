@@ -44,6 +44,7 @@ describe('PaymentsService', () => {
         ...(txOverrides.invoice as Record<string, unknown>),
       },
       payment: {
+        findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn(),
         ...(txOverrides.payment as Record<string, unknown>),
       },
@@ -59,6 +60,9 @@ describe('PaymentsService', () => {
       $transaction: jest.fn((cb: (client: typeof tx) => Promise<unknown>) =>
         cb(tx),
       ),
+      payment: {
+        findUnique: jest.fn(),
+      },
     } as unknown as PrismaService;
 
     const ledgerService = new LedgerService();
@@ -68,14 +72,15 @@ describe('PaymentsService', () => {
     return { service, tx, postSpy };
   }
 
-  it('records an exact payment atomically and posts DR Cash / CR AR', async () => {
+  it('records a partial payment and transitions invoice to PARTIALLY_PAID', async () => {
     const createdPayment = {
       id: 'pay-1',
       tenantId,
       invoiceId,
-      amount: new Prisma.Decimal('500.00'),
+      amount: new Prisma.Decimal('200.00'),
       method: PaymentMethod.BANK_TRANSFER,
       paidAt: new Date('2026-01-10T00:00:00.000Z'),
+      invoice: { id: invoiceId },
     };
 
     const { service, tx, postSpy } = createService({
@@ -85,6 +90,7 @@ describe('PaymentsService', () => {
           tenantId,
           amount: new Prisma.Decimal('500.00'),
           status: InvoiceStatus.PENDING,
+          payments: [],
         }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
@@ -95,35 +101,121 @@ describe('PaymentsService', () => {
 
     const result = await service.create(tenantId, {
       invoiceId,
-      amount: 500,
+      amount: 200,
       method: PaymentMethod.BANK_TRANSFER,
       paidAt: '2026-01-10T00:00:00.000Z',
     });
 
-    expect(result).toEqual(createdPayment);
+    expect(result.amountPaid).toBe('200.00');
+    expect(result.remainingBalance).toBe('300.00');
     expect(tx.invoice.updateMany).toHaveBeenCalledWith({
       where: {
         id: invoiceId,
         tenantId,
-        status: { in: [InvoiceStatus.PENDING, InvoiceStatus.OVERDUE] },
+        status: {
+          in: [
+            InvoiceStatus.PENDING,
+            InvoiceStatus.PARTIALLY_PAID,
+            InvoiceStatus.OVERDUE,
+          ],
+        },
       },
       data: {
-        status: InvoiceStatus.PAID,
-        paidAt: new Date('2026-01-10T00:00:00.000Z'),
+        status: InvoiceStatus.PARTIALLY_PAID,
       },
     });
     expect(postSpy).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({
-        tenantId,
         referenceType: 'PAYMENT',
         referenceId: 'pay-1',
         lines: [
-          { accountId: cashAccount.id, debit: new Prisma.Decimal(500) },
-          { accountId: arAccount.id, credit: new Prisma.Decimal(500) },
+          { accountId: cashAccount.id, debit: new Prisma.Decimal(200) },
+          { accountId: arAccount.id, credit: new Prisma.Decimal(200) },
         ],
       }),
     );
+  });
+
+  it('completes remaining balance and transitions invoice to PAID', async () => {
+    const paidAt = new Date('2026-01-15T00:00:00.000Z');
+    const createdPayment = {
+      id: 'pay-2',
+      tenantId,
+      invoiceId,
+      amount: new Prisma.Decimal('300.00'),
+      method: PaymentMethod.BANK_TRANSFER,
+      paidAt,
+      invoice: { id: invoiceId },
+    };
+
+    const { service, tx } = createService({
+      invoice: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: invoiceId,
+          tenantId,
+          amount: new Prisma.Decimal('500.00'),
+          status: InvoiceStatus.PARTIALLY_PAID,
+          payments: [{ amount: new Prisma.Decimal('200.00') }],
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      payment: {
+        create: jest.fn().mockResolvedValue(createdPayment),
+      },
+    });
+
+    const result = await service.create(tenantId, {
+      invoiceId,
+      amount: 300,
+      paidAt: paidAt.toISOString(),
+    });
+
+    expect(result.amountPaid).toBe('500.00');
+    expect(result.remainingBalance).toBe('0.00');
+    expect(tx.invoice.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          status: InvoiceStatus.PAID,
+          paidAt,
+        },
+      }),
+    );
+  });
+
+  it('replays an existing payment when Idempotency-Key was already used', async () => {
+    const existingPayment = {
+      id: 'pay-existing',
+      tenantId,
+      invoiceId,
+      amount: new Prisma.Decimal('500.00'),
+      method: PaymentMethod.BANK_TRANSFER,
+      paidAt: new Date('2026-01-10T00:00:00.000Z'),
+      idempotencyKey: 'key-123',
+      invoice: {
+        id: invoiceId,
+        amount: new Prisma.Decimal('500.00'),
+        payments: [{ amount: new Prisma.Decimal('500.00') }],
+      },
+    };
+
+    const { service, tx, postSpy } = createService({
+      payment: {
+        findUnique: jest.fn().mockResolvedValue(existingPayment),
+      },
+    });
+
+    const result = await service.create(
+      tenantId,
+      { invoiceId, amount: 500 },
+      'key-123',
+    );
+
+    expect(result.id).toBe('pay-existing');
+    expect(result.amountPaid).toBe('500.00');
+    expect(result.remainingBalance).toBe('0.00');
+    expect(tx.payment.create).not.toHaveBeenCalled();
+    expect(postSpy).not.toHaveBeenCalled();
   });
 
   it('throws NotFoundException when invoice does not exist', async () => {
@@ -136,58 +228,55 @@ describe('PaymentsService', () => {
     ).rejects.toThrow(NotFoundException);
   });
 
-  it('rejects PAID invoices', async () => {
-    const { service } = createService({
+  it('rejects PAID and VOID invoices', async () => {
+    const { service: paidService } = createService({
       invoice: {
         findFirst: jest.fn().mockResolvedValue({
           id: invoiceId,
           tenantId,
           amount: new Prisma.Decimal('500.00'),
           status: InvoiceStatus.PAID,
+          payments: [],
         }),
       },
     });
 
     await expect(
-      service.create(tenantId, { invoiceId, amount: 500 }),
+      paidService.create(tenantId, { invoiceId, amount: 500 }),
     ).rejects.toThrow(BadRequestException);
-  });
 
-  it('rejects VOID invoices', async () => {
-    const { service } = createService({
+    const { service: voidService } = createService({
       invoice: {
         findFirst: jest.fn().mockResolvedValue({
           id: invoiceId,
           tenantId,
           amount: new Prisma.Decimal('500.00'),
           status: InvoiceStatus.VOID,
+          payments: [],
         }),
       },
     });
 
     await expect(
-      service.create(tenantId, { invoiceId, amount: 500 }),
+      voidService.create(tenantId, { invoiceId, amount: 500 }),
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('rejects partial or overpayment amounts', async () => {
+  it('rejects overpayments exceeding remaining balance', async () => {
     const { service } = createService({
       invoice: {
         findFirst: jest.fn().mockResolvedValue({
           id: invoiceId,
           tenantId,
           amount: new Prisma.Decimal('500.00'),
-          status: InvoiceStatus.PENDING,
+          status: InvoiceStatus.PARTIALLY_PAID,
+          payments: [{ amount: new Prisma.Decimal('200.00') }],
         }),
       },
     });
 
     await expect(
-      service.create(tenantId, { invoiceId, amount: 100 }),
-    ).rejects.toThrow(BadRequestException);
-
-    await expect(
-      service.create(tenantId, { invoiceId, amount: 600 }),
+      service.create(tenantId, { invoiceId, amount: 300.01 }),
     ).rejects.toThrow(BadRequestException);
   });
 
@@ -199,6 +288,7 @@ describe('PaymentsService', () => {
           tenantId,
           amount: new Prisma.Decimal('500.00'),
           status: InvoiceStatus.PENDING,
+          payments: [],
         }),
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
