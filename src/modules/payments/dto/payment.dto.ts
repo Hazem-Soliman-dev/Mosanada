@@ -8,8 +8,10 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsUUID,
   Min,
 } from 'class-validator';
+import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
 
 export class CreatePaymentDto {
   @ApiProperty({
@@ -44,6 +46,24 @@ export class CreatePaymentDto {
   paidAt?: string;
 }
 
+export class ListPaymentsQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({
+    example: '550e8400-e29b-41d4-a716-446655440000',
+    description: 'Filter by invoice ID',
+  })
+  @IsOptional()
+  @IsUUID()
+  invoiceId?: string;
+
+  @ApiPropertyOptional({
+    example: PaymentMethod.BANK_TRANSFER,
+    enum: PaymentMethod,
+  })
+  @IsOptional()
+  @IsEnum(PaymentMethod)
+  method?: PaymentMethod;
+}
+
 export class PaymentResponseDto {
   @ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })
   id: string;
@@ -56,6 +76,12 @@ export class PaymentResponseDto {
 
   @ApiProperty({ example: '2024-01-10T00:00:00.000Z' })
   paidAt: Date;
+
+  @ApiPropertyOptional({ example: '500.00' })
+  amountPaid?: string;
+
+  @ApiPropertyOptional({ example: '0.00' })
+  remainingBalance?: string;
 
   @ApiProperty()
   invoice?: any;
