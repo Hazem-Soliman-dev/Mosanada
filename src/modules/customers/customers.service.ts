@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateCustomerDto, UpdateCustomerDto } from './dto/customer.dto';
 
@@ -7,8 +11,9 @@ export class CustomersService {
   constructor(private prisma: PrismaService) {}
 
   async create(tenantId: string, dto: CreateCustomerDto) {
+    const normalizedEmail = dto.email.trim().toLowerCase();
     const existing = await this.prisma.customer.findUnique({
-      where: { tenantId_email: { tenantId, email: dto.email } },
+      where: { tenantId_email: { tenantId, email: normalizedEmail } },
     });
     if (existing) {
       throw new ConflictException('Customer with this email already exists');
@@ -18,7 +23,7 @@ export class CustomersService {
       data: {
         tenantId,
         name: dto.name,
-        email: dto.email,
+        email: normalizedEmail,
         phone: dto.phone,
       },
     });
@@ -41,19 +46,25 @@ export class CustomersService {
 
   async update(tenantId: string, id: string, dto: UpdateCustomerDto) {
     await this.findOne(tenantId, id);
-    if (dto.email) {
+    const normalizedEmail = dto.email
+      ? dto.email.trim().toLowerCase()
+      : undefined;
+
+    if (normalizedEmail) {
       const existing = await this.prisma.customer.findFirst({
-        where: { tenantId, email: dto.email, NOT: { id } },
+        where: { tenantId, email: normalizedEmail, NOT: { id } },
       });
       if (existing) {
-        throw new ConflictException('Another customer with this email already exists');
+        throw new ConflictException(
+          'Another customer with this email already exists',
+        );
       }
     }
     return this.prisma.customer.update({
       where: { id },
       data: {
         ...(dto.name && { name: dto.name }),
-        ...(dto.email && { email: dto.email }),
+        ...(normalizedEmail && { email: normalizedEmail }),
         ...(dto.phone !== undefined && { phone: dto.phone }),
       },
     });
@@ -61,6 +72,17 @@ export class CustomersService {
 
   async remove(tenantId: string, id: string) {
     await this.findOne(tenantId, id);
+    const [subscriptionCount, invoiceCount] = await Promise.all([
+      this.prisma.subscription.count({ where: { customerId: id, tenantId } }),
+      this.prisma.invoice.count({ where: { customerId: id, tenantId } }),
+    ]);
+
+    if (subscriptionCount > 0 || invoiceCount > 0) {
+      throw new ConflictException(
+        'Cannot delete a customer with existing subscriptions or invoices.',
+      );
+    }
+
     return this.prisma.customer.delete({ where: { id } });
   }
 }

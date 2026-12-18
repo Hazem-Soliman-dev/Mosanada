@@ -1,6 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsNotEmpty, IsNumber, IsOptional, IsBoolean, IsEnum, Min } from 'class-validator';
+import { BillingCycle } from '@prisma/client';
 import { Type } from 'class-transformer';
+import {
+  IsBoolean,
+  IsEnum,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+} from 'class-validator';
 
 export class CreatePlanDto {
   @ApiProperty({ example: 'Professional Plan', description: 'Plan name' })
@@ -8,16 +17,20 @@ export class CreatePlanDto {
   @IsNotEmpty()
   name: string;
 
-  @ApiProperty({ example: 500.00, description: 'Monthly price', type: Number })
+  @ApiProperty({ example: 500.0, description: 'Plan price', type: Number })
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Type(() => Number)
   price: number;
 
-  @ApiPropertyOptional({ example: 'MONTHLY', enum: ['MONTHLY', 'QUARTERLY', 'YEARLY'], default: 'MONTHLY' })
+  @ApiPropertyOptional({
+    example: BillingCycle.MONTHLY,
+    enum: BillingCycle,
+    default: BillingCycle.MONTHLY,
+  })
   @IsOptional()
-  @IsEnum(['MONTHLY', 'QUARTERLY', 'YEARLY'])
-  billingCycle?: string;
+  @IsEnum(BillingCycle)
+  billingCycle?: BillingCycle;
 
   @ApiPropertyOptional({ example: true, default: true })
   @IsOptional()
@@ -31,17 +44,17 @@ export class UpdatePlanDto {
   @IsString()
   name?: string;
 
-  @ApiPropertyOptional({ example: 1000.00, type: Number })
+  @ApiPropertyOptional({ example: 1000.0, type: Number })
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Type(() => Number)
   price?: number;
 
-  @ApiPropertyOptional({ example: 'MONTHLY', enum: ['MONTHLY', 'QUARTERLY', 'YEARLY'] })
+  @ApiPropertyOptional({ example: BillingCycle.MONTHLY, enum: BillingCycle })
   @IsOptional()
-  @IsEnum(['MONTHLY', 'QUARTERLY', 'YEARLY'])
-  billingCycle?: string;
+  @IsEnum(BillingCycle)
+  billingCycle?: BillingCycle;
 
   @ApiPropertyOptional({ example: true })
   @IsOptional()
@@ -59,8 +72,8 @@ export class PlanResponseDto {
   @ApiProperty({ example: '500.00' })
   price: any;
 
-  @ApiProperty({ example: 'MONTHLY' })
-  billingCycle: string;
+  @ApiProperty({ example: BillingCycle.MONTHLY, enum: BillingCycle })
+  billingCycle: BillingCycle;
 
   @ApiProperty({ example: true })
   isActive: boolean;

@@ -1,9 +1,18 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { InvoiceStatus, NormalBalance, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import {
+  ACCOUNT_CODES,
+  JOURNAL_REFERENCE_TYPES,
+} from './constants/accounts.constants';
+import { LedgerService } from './ledger.service';
 
 @Injectable()
 export class AccountingService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private ledgerService: LedgerService,
+  ) {}
 
   // ─── Chart of Accounts ──────────────────────────────────
 
@@ -35,17 +44,17 @@ export class AccountingService {
       },
     });
 
-    let runningBalance = 0;
+    let runningBalance = new Prisma.Decimal(0);
     const ledger = lines.map((line) => {
-      const debit = parseFloat(line.debit.toString());
-      const credit = parseFloat(line.credit.toString());
+      const debit = new Prisma.Decimal(line.debit);
+      const credit = new Prisma.Decimal(line.credit);
 
       // For DEBIT normal accounts: balance = debits - credits
       // For CREDIT normal accounts: balance = credits - debits
-      if (account.normalBalance === 'DEBIT') {
-        runningBalance += debit - credit;
+      if (account.normalBalance === NormalBalance.DEBIT) {
+        runningBalance = runningBalance.plus(debit).minus(credit);
       } else {
-        runningBalance += credit - debit;
+        runningBalance = runningBalance.plus(credit).minus(debit);
       }
 
       return {
@@ -91,23 +100,20 @@ export class AccountingService {
   async recognizeRevenue(tenantId: string) {
     const now = new Date();
 
-    // Get accounts
-    const accounts = await this.prisma.account.findMany({
-      where: { tenantId },
-    });
-    const deferredRevenueAccount = accounts.find((a) => a.code === '2001');
-    const revenueAccount = accounts.find((a) => a.code === '4001');
-
-    if (!deferredRevenueAccount || !revenueAccount) {
-      throw new Error('Chart of accounts not properly seeded for this tenant');
-    }
+    const accounts = await this.ledgerService.getAccountsByCodes(
+      this.prisma,
+      tenantId,
+      [ACCOUNT_CODES.DEFERRED_REVENUE, ACCOUNT_CODES.SUBSCRIPTION_REVENUE],
+    );
+    const deferredRevenueAccount = accounts[ACCOUNT_CODES.DEFERRED_REVENUE];
+    const revenueAccount = accounts[ACCOUNT_CODES.SUBSCRIPTION_REVENUE];
 
     // Find all invoices with periodEnd <= now that belong to this tenant
     const invoices = await this.prisma.invoice.findMany({
       where: {
         tenantId,
         periodEnd: { lte: now },
-        status: { not: 'VOID' },
+        status: { not: InvoiceStatus.VOID },
       },
     });
 
@@ -115,15 +121,17 @@ export class AccountingService {
     const existingRecognitions = await this.prisma.journalEntry.findMany({
       where: {
         tenantId,
-        referenceType: 'REVENUE_RECOGNITION',
+        referenceType: JOURNAL_REFERENCE_TYPES.REVENUE_RECOGNITION,
       },
       select: { referenceId: true },
     });
-    const recognizedInvoiceIds = new Set(existingRecognitions.map((e) => e.referenceId));
+    const recognizedInvoiceIds = new Set(
+      existingRecognitions.map((e) => e.referenceId),
+    );
 
     let recognized = 0;
     let skipped = 0;
-    let totalAmount = 0;
+    let totalAmount = new Prisma.Decimal(0);
 
     for (const invoice of invoices) {
       if (recognizedInvoiceIds.has(invoice.id)) {
@@ -131,35 +139,39 @@ export class AccountingService {
         continue;
       }
 
-      await this.prisma.$transaction(async (tx) => {
-        // Create journal entry: DR Deferred Revenue, CR Subscription Revenue
-        await tx.journalEntry.create({
-          data: {
+      try {
+        await this.prisma.$transaction(async (tx) => {
+          await this.ledgerService.postJournalEntry(tx, {
             tenantId,
             date: now,
             description: `Revenue recognized for invoice ${invoice.id}`,
-            referenceType: 'REVENUE_RECOGNITION',
+            referenceType: JOURNAL_REFERENCE_TYPES.REVENUE_RECOGNITION,
             referenceId: invoice.id,
-            lines: {
-              create: [
-                {
-                  accountId: deferredRevenueAccount.id,
-                  debit: invoice.amount,
-                  credit: 0,
-                },
-                {
-                  accountId: revenueAccount.id,
-                  debit: 0,
-                  credit: invoice.amount,
-                },
-              ],
-            },
-          },
+            lines: [
+              {
+                accountId: deferredRevenueAccount.id,
+                debit: invoice.amount,
+              },
+              {
+                accountId: revenueAccount.id,
+                credit: invoice.amount,
+              },
+            ],
+          });
         });
-      });
 
-      totalAmount += parseFloat(invoice.amount.toString());
-      recognized++;
+        totalAmount = totalAmount.plus(invoice.amount);
+        recognized++;
+      } catch (err) {
+        if (
+          err instanceof Prisma.PrismaClientKnownRequestError &&
+          err.code === 'P2002'
+        ) {
+          skipped++;
+          continue;
+        }
+        throw err;
+      }
     }
 
     return {
