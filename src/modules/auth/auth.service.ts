@@ -6,6 +6,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../prisma/prisma.service';
+import { LedgerService } from '../accounting/ledger.service';
 import { RegisterDto, LoginDto } from './dto/auth.dto';
 
 @Injectable()
@@ -13,6 +14,7 @@ export class AuthService {
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
+    private ledgerService: LedgerService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -46,38 +48,7 @@ export class AuthService {
       });
 
       // 3. Seed Chart of Accounts
-      await tx.account.createMany({
-        data: [
-          {
-            tenantId: tenant.id,
-            code: '1001',
-            name: 'Cash',
-            type: 'ASSET',
-            normalBalance: 'DEBIT',
-          },
-          {
-            tenantId: tenant.id,
-            code: '1002',
-            name: 'Accounts Receivable',
-            type: 'ASSET',
-            normalBalance: 'DEBIT',
-          },
-          {
-            tenantId: tenant.id,
-            code: '2001',
-            name: 'Deferred Revenue',
-            type: 'LIABILITY',
-            normalBalance: 'CREDIT',
-          },
-          {
-            tenantId: tenant.id,
-            code: '4001',
-            name: 'Subscription Revenue',
-            type: 'REVENUE',
-            normalBalance: 'CREDIT',
-          },
-        ],
-      });
+      await this.ledgerService.seedDefaultAccounts(tx, tenant.id);
 
       return { tenant, user };
     });

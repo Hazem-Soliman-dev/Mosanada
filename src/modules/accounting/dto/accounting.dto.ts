@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 
 export class AccountResponseDto {
   @ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })
@@ -10,7 +10,10 @@ export class AccountResponseDto {
   @ApiProperty({ example: 'Cash' })
   name: string;
 
-  @ApiProperty({ example: 'ASSET', enum: ['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE'] })
+  @ApiProperty({
+    example: 'ASSET',
+    enum: ['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE'],
+  })
   type: string;
 
   @ApiProperty({ example: 'DEBIT', enum: ['DEBIT', 'CREDIT'] })
@@ -69,10 +72,16 @@ export class LedgerEntryDto {
 }
 
 export class RevenueRecognitionResponseDto {
-  @ApiProperty({ example: 3, description: 'Number of invoices with revenue recognized' })
+  @ApiProperty({
+    example: 3,
+    description: 'Number of invoices with revenue recognized',
+  })
   recognized: number;
 
-  @ApiProperty({ example: 2, description: 'Number of invoices skipped (already recognized)' })
+  @ApiProperty({
+    example: 2,
+    description: 'Number of invoices skipped (already recognized)',
+  })
   skipped: number;
 
   @ApiProperty({ example: '1500.00', description: 'Total amount recognized' })
