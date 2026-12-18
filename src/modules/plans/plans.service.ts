@@ -3,9 +3,14 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { BillingCycle } from '@prisma/client';
+import { BillingCycle, Prisma } from '@prisma/client';
+import { buildPaginatedResponse } from '../../common/dto/pagination.dto';
 import { PrismaService } from '../../prisma/prisma.service';
-import { CreatePlanDto, UpdatePlanDto } from './dto/plan.dto';
+import {
+  CreatePlanDto,
+  ListPlansQueryDto,
+  UpdatePlanDto,
+} from './dto/plan.dto';
 
 @Injectable()
 export class PlansService {
@@ -23,11 +28,27 @@ export class PlansService {
     });
   }
 
-  async findAll(tenantId: string) {
-    return this.prisma.plan.findMany({
-      where: { tenantId },
-      orderBy: { createdAt: 'desc' },
-    });
+  async findAll(tenantId: string, query: ListPlansQueryDto) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.PlanWhereInput = {
+      tenantId,
+      ...(query.isActive !== undefined ? { isActive: query.isActive } : {}),
+    };
+
+    const [plans, total] = await Promise.all([
+      this.prisma.plan.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+      }),
+      this.prisma.plan.count({ where }),
+    ]);
+
+    return buildPaginatedResponse(plans, total, page, limit);
   }
 
   async findOne(tenantId: string, id: string) {

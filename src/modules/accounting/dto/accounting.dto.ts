@@ -1,4 +1,38 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsDateString, IsOptional, IsString } from 'class-validator';
+import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
+
+export class RecognizeRevenueDto {
+  @ApiPropertyOptional({
+    example: '2026-02-01T00:00:00.000Z',
+    description:
+      'Optional recognition cutoff date (defaults to now). Useful for recognizing periods ending on or before a target date.',
+  })
+  @IsOptional()
+  @IsDateString()
+  asOfDate?: string;
+}
+
+export class ListJournalEntriesQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({
+    example: 'INVOICE',
+    description:
+      'Filter by referenceType (INVOICE, INVOICE_VOID, PAYMENT, REVENUE_RECOGNITION)',
+  })
+  @IsOptional()
+  @IsString()
+  referenceType?: string;
+
+  @ApiPropertyOptional({ example: '2026-01-01' })
+  @IsOptional()
+  @IsDateString()
+  from?: string;
+
+  @ApiPropertyOptional({ example: '2026-12-31' })
+  @IsOptional()
+  @IsDateString()
+  to?: string;
+}
 
 export class AccountResponseDto {
   @ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })

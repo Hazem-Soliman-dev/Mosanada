@@ -1,4 +1,45 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { InvoiceStatus } from '@prisma/client';
+import { IsDateString, IsEnum, IsOptional, IsUUID } from 'class-validator';
+import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
+
+export class GenerateInvoicesDto {
+  @ApiPropertyOptional({
+    example: '2026-02-01T00:00:00.000Z',
+    description:
+      'Optional billing run timestamp. Advances expired subscription periods past this date (defaults to now).',
+  })
+  @IsOptional()
+  @IsDateString()
+  asOfDate?: string;
+}
+
+export class MarkOverdueDto {
+  @ApiPropertyOptional({
+    example: '2026-02-20T00:00:00.000Z',
+    description: 'Cutoff timestamp for dueDate comparison (defaults to now).',
+  })
+  @IsOptional()
+  @IsDateString()
+  asOfDate?: string;
+}
+
+export class ListInvoicesQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({
+    example: InvoiceStatus.PENDING,
+    enum: InvoiceStatus,
+  })
+  @IsOptional()
+  @IsEnum(InvoiceStatus)
+  status?: InvoiceStatus;
+
+  @ApiPropertyOptional({
+    example: '550e8400-e29b-41d4-a716-446655440000',
+  })
+  @IsOptional()
+  @IsUUID()
+  customerId?: string;
+}
 
 export class InvoiceResponseDto {
   @ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })
@@ -7,11 +48,8 @@ export class InvoiceResponseDto {
   @ApiProperty({ example: '500.00' })
   amount: any;
 
-  @ApiProperty({
-    example: 'PENDING',
-    enum: ['PENDING', 'PAID', 'OVERDUE', 'VOID'],
-  })
-  status: string;
+  @ApiProperty({ example: InvoiceStatus.PENDING, enum: InvoiceStatus })
+  status: InvoiceStatus;
 
   @ApiProperty({ example: '2024-01-01T00:00:00.000Z' })
   periodStart: Date;
@@ -25,6 +63,12 @@ export class InvoiceResponseDto {
   @ApiPropertyOptional({ example: '2024-01-10T00:00:00.000Z' })
   paidAt?: Date;
 
+  @ApiPropertyOptional({ example: '250.00' })
+  amountPaid?: string;
+
+  @ApiPropertyOptional({ example: '250.00' })
+  remainingBalance?: string;
+
   @ApiProperty()
   subscription?: any;
 
@@ -33,7 +77,10 @@ export class InvoiceResponseDto {
 }
 
 export class GenerateInvoicesResponseDto {
-  @ApiProperty({ example: 3, description: 'Number of new invoices generated' })
+  @ApiProperty({
+    example: 3,
+    description: 'Number of new invoices generated',
+  })
   generated: number;
 
   @ApiProperty({
@@ -44,4 +91,12 @@ export class GenerateInvoicesResponseDto {
 
   @ApiProperty({ type: [InvoiceResponseDto] })
   invoices: InvoiceResponseDto[];
+}
+
+export class MarkOverdueResponseDto {
+  @ApiProperty({ example: 2 })
+  markedOverdue: number;
+
+  @ApiProperty({ example: '2026-02-20T00:00:00.000Z' })
+  asOfDate: string;
 }

@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsNotEmpty, IsEmail, IsOptional } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { PaginationQueryDto } from '../../../common/dto/pagination.dto';
 
 export class CreateCustomerDto {
   @ApiProperty({ example: 'John Doe', description: 'Customer name' })
@@ -7,7 +8,10 @@ export class CreateCustomerDto {
   @IsNotEmpty()
   name: string;
 
-  @ApiProperty({ example: 'john@example.com', description: 'Customer email (unique per tenant)' })
+  @ApiProperty({
+    example: 'john@example.com',
+    description: 'Customer email (unique per tenant)',
+  })
   @IsEmail()
   email: string;
 
@@ -32,6 +36,16 @@ export class UpdateCustomerDto {
   @IsOptional()
   @IsString()
   phone?: string;
+}
+
+export class ListCustomersQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({
+    example: 'john',
+    description: 'Case-insensitive search across customer name and email',
+  })
+  @IsOptional()
+  @IsString()
+  search?: string;
 }
 
 export class CustomerResponseDto {

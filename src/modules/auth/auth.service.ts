@@ -1,5 +1,6 @@
 import {
   Injectable,
+  NotFoundException,
   UnauthorizedException,
   ConflictException,
 } from '@nestjs/common';
@@ -93,6 +94,36 @@ export class AuthService {
       userId: user.id,
       tenantId: user.tenantId,
       role: user.role,
+    };
+  }
+
+  async getProfile(userId: string, tenantId: string) {
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, tenantId },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        createdAt: true,
+        tenant: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
+    });
+
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    return {
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      createdAt: user.createdAt,
+      tenant: user.tenant,
     };
   }
 }

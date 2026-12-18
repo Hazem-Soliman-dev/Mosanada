@@ -1,24 +1,31 @@
 import {
+  Body,
   Controller,
   Get,
-  Post,
   Param,
   ParseUUIDPipe,
+  Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import {
-  ApiTags,
-  ApiOperation,
-  ApiResponse,
   ApiBearerAuth,
+  ApiOperation,
   ApiParam,
+  ApiResponse,
+  ApiTags,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { Role } from '@prisma/client';
+import { Roles } from '../../common/decorators/roles.decorator';
 import { TenantId } from '../../common/decorators/tenant.decorator';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
 import { AccountingService } from './accounting.service';
 import {
   AccountResponseDto,
   JournalEntryResponseDto,
+  ListJournalEntriesQueryDto,
+  RecognizeRevenueDto,
   RevenueRecognitionResponseDto,
 } from './dto/accounting.dto';
 
@@ -63,25 +70,34 @@ export class AccountingController {
   @ApiOperation({ summary: 'List all journal entries' })
   @ApiResponse({
     status: 200,
-    description: 'List of journal entries',
+    description: 'Paginated list of journal entries',
     type: [JournalEntryResponseDto],
   })
-  async getJournalEntries(@TenantId() tenantId: string) {
-    return this.accountingService.getJournalEntries(tenantId);
+  async getJournalEntries(
+    @TenantId() tenantId: string,
+    @Query() query: ListJournalEntriesQueryDto,
+  ) {
+    return this.accountingService.getJournalEntries(tenantId, query);
   }
 
   @Post('accounting/recognize-revenue')
+  @UseGuards(RolesGuard)
+  @Roles(Role.ADMIN)
   @ApiOperation({
-    summary: 'Recognize deferred revenue',
+    summary: 'Recognize deferred revenue (Admin only)',
     description:
-      "End-of-month revenue recognition. IDEMPOTENT. Creates journal entries: DR Deferred Revenue, CR Subscription Revenue — only for periods that have ended and haven't been recognized yet.",
+      'End-of-month revenue recognition. IDEMPOTENT. Creates journal entries: DR Deferred Revenue, CR Subscription Revenue — only for periods ending on or before asOfDate (defaults to now) that have not been recognized yet.',
   })
   @ApiResponse({
     status: 201,
     description: 'Revenue recognized',
     type: RevenueRecognitionResponseDto,
   })
-  async recognizeRevenue(@TenantId() tenantId: string) {
-    return this.accountingService.recognizeRevenue(tenantId);
+  @ApiResponse({ status: 403, description: 'Forbidden — Admin role required' })
+  async recognizeRevenue(
+    @TenantId() tenantId: string,
+    @Body() dto: RecognizeRevenueDto = {},
+  ) {
+    return this.accountingService.recognizeRevenue(tenantId, dto.asOfDate);
   }
 }

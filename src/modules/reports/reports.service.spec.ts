@@ -1,5 +1,11 @@
 import { BadRequestException } from '@nestjs/common';
-import { AccountType, NormalBalance, Prisma } from '@prisma/client';
+import {
+  AccountType,
+  BillingCycle,
+  NormalBalance,
+  Prisma,
+  SubscriptionStatus,
+} from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ACCOUNT_CODES } from '../accounting/constants/accounts.constants';
 import { ReportsService } from './reports.service';
@@ -114,8 +120,6 @@ describe('ReportsService', () => {
         },
       ];
 
-      // 0.10 + 0.20 = 0.30 cash, 100.00 AR, 100.00 deferred rev, 0.10 equity, 0.30 rev, 0.10 exp
-      // Assets = 100.30; Liabilities = 100.00; Equity = 0.10 + (0.30 - 0.10) = 0.30; Total L+E = 100.30
       const lineGroupBy = jest.fn().mockResolvedValue([
         {
           accountId: 'acc-cash',
@@ -185,6 +189,140 @@ describe('ReportsService', () => {
           total: 0.3,
         },
         balanceCheck: true,
+      });
+    });
+  });
+
+  describe('getTrialBalance', () => {
+    it('returns per-account totals and confirms totalDebit === totalCredit', async () => {
+      const accounts = [
+        {
+          id: 'acc-cash',
+          code: ACCOUNT_CODES.CASH,
+          name: 'Cash',
+          type: AccountType.ASSET,
+          normalBalance: NormalBalance.DEBIT,
+        },
+        {
+          id: 'acc-rev',
+          code: ACCOUNT_CODES.SUBSCRIPTION_REVENUE,
+          name: 'Subscription Revenue',
+          type: AccountType.REVENUE,
+          normalBalance: NormalBalance.CREDIT,
+        },
+      ];
+
+      const lineGroupBy = jest.fn().mockResolvedValue([
+        {
+          accountId: 'acc-cash',
+          _sum: {
+            debit: new Prisma.Decimal('500.00'),
+            credit: new Prisma.Decimal('0.00'),
+          },
+        },
+        {
+          accountId: 'acc-rev',
+          _sum: {
+            debit: new Prisma.Decimal('0.00'),
+            credit: new Prisma.Decimal('500.00'),
+          },
+        },
+      ]);
+
+      const prisma = {
+        account: { findMany: jest.fn().mockResolvedValue(accounts) },
+        journalEntryLine: { groupBy: lineGroupBy },
+      } as unknown as PrismaService;
+      const service = new ReportsService(prisma);
+
+      const result = await service.getTrialBalance(tenantId, '2026-12-31');
+
+      expect(result.totals).toEqual({
+        totalDebit: 500,
+        totalCredit: 500,
+        isBalanced: true,
+      });
+      expect(result.accounts).toHaveLength(2);
+    });
+  });
+
+  describe('getSaasMetrics', () => {
+    it('computes MRR, ARR, churn rate, and AR aging buckets', async () => {
+      const now = Date.now();
+      const dayMs = 1000 * 60 * 60 * 24;
+
+      const prisma = {
+        subscription: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              plan: {
+                price: new Prisma.Decimal('100.00'),
+                billingCycle: BillingCycle.MONTHLY,
+              },
+            },
+            {
+              plan: {
+                price: new Prisma.Decimal('300.00'),
+                billingCycle: BillingCycle.QUARTERLY,
+              },
+            },
+            {
+              plan: {
+                price: new Prisma.Decimal('1200.00'),
+                billingCycle: BillingCycle.YEARLY,
+              },
+            },
+          ]),
+          groupBy: jest.fn().mockResolvedValue([
+            { status: SubscriptionStatus.ACTIVE, _count: { _all: 3 } },
+            { status: SubscriptionStatus.CANCELLED, _count: { _all: 1 } },
+          ]),
+        },
+        invoice: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              amount: new Prisma.Decimal('100.00'),
+              dueDate: new Date(now + 5 * dayMs),
+              payments: [],
+            },
+            {
+              amount: new Prisma.Decimal('200.00'),
+              dueDate: new Date(now - 10 * dayMs),
+              payments: [{ amount: new Prisma.Decimal('50.00') }],
+            },
+            {
+              amount: new Prisma.Decimal('300.00'),
+              dueDate: new Date(now - 45 * dayMs),
+              payments: [],
+            },
+            {
+              amount: new Prisma.Decimal('400.00'),
+              dueDate: new Date(now - 90 * dayMs),
+              payments: [],
+            },
+          ]),
+        },
+      } as unknown as PrismaService;
+
+      const service = new ReportsService(prisma);
+      const metrics = await service.getSaasMetrics(tenantId);
+
+      // MRR = 100 + (300/3) + (1200/12) = 300; ARR = 3600
+      expect(metrics.mrr).toBe(300);
+      expect(metrics.arr).toBe(3600);
+      expect(metrics.subscriptions).toEqual({
+        active: 3,
+        paused: 0,
+        cancelled: 1,
+        expired: 0,
+      });
+      expect(metrics.churnRatePercent).toBe(25);
+      expect(metrics.arAging).toEqual({
+        current: 100,
+        days1To30: 150,
+        days31To60: 300,
+        days61Plus: 400,
+        totalOutstanding: 950,
       });
     });
   });
