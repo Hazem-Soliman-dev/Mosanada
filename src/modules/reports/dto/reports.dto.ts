@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { AccountType, NormalBalance } from '@prisma/client';
 import { IsDateString } from 'class-validator';
 
 export class IncomeStatementQueryDto {
@@ -67,4 +68,100 @@ export class BalanceSheetResponseDto {
     description: 'True if Assets === Liabilities + Equity',
   })
   balanceCheck: boolean;
+}
+
+export class TrialBalanceAccountDto {
+  @ApiProperty({ example: '550e8400-e29b-41d4-a716-446655440000' })
+  accountId: string;
+
+  @ApiProperty({ example: '1001' })
+  code: string;
+
+  @ApiProperty({ example: 'Cash' })
+  name: string;
+
+  @ApiProperty({ example: AccountType.ASSET, enum: AccountType })
+  type: AccountType;
+
+  @ApiProperty({ example: NormalBalance.DEBIT, enum: NormalBalance })
+  normalBalance: NormalBalance;
+
+  @ApiProperty({ example: 500 })
+  totalDebit: number;
+
+  @ApiProperty({ example: 0 })
+  totalCredit: number;
+
+  @ApiProperty({ example: 500 })
+  balance: number;
+}
+
+export class TrialBalanceTotalsDto {
+  @ApiProperty({ example: 1000 })
+  totalDebit: number;
+
+  @ApiProperty({ example: 1000 })
+  totalCredit: number;
+
+  @ApiProperty({ example: true })
+  isBalanced: boolean;
+}
+
+export class TrialBalanceResponseDto {
+  @ApiProperty({ example: '2026-12-31' })
+  asOfDate: string;
+
+  @ApiProperty({ type: [TrialBalanceAccountDto] })
+  accounts: TrialBalanceAccountDto[];
+
+  @ApiProperty({ type: TrialBalanceTotalsDto })
+  totals: TrialBalanceTotalsDto;
+}
+
+export class ArAgingBucketsDto {
+  @ApiProperty({ example: 500 })
+  current: number;
+
+  @ApiProperty({ example: 250 })
+  days1To30: number;
+
+  @ApiProperty({ example: 0 })
+  days31To60: number;
+
+  @ApiProperty({ example: 0 })
+  days61Plus: number;
+
+  @ApiProperty({ example: 750 })
+  totalOutstanding: number;
+}
+
+export class SubscriptionStatusCountsDto {
+  @ApiProperty({ example: 5 })
+  active: number;
+
+  @ApiProperty({ example: 1 })
+  paused: number;
+
+  @ApiProperty({ example: 1 })
+  cancelled: number;
+
+  @ApiProperty({ example: 0 })
+  expired: number;
+}
+
+export class SaasMetricsResponseDto {
+  @ApiProperty({ example: 1500 })
+  mrr: number;
+
+  @ApiProperty({ example: 18000 })
+  arr: number;
+
+  @ApiProperty({ type: SubscriptionStatusCountsDto })
+  subscriptions: SubscriptionStatusCountsDto;
+
+  @ApiProperty({ example: 14.29 })
+  churnRatePercent: number;
+
+  @ApiProperty({ type: ArAgingBucketsDto })
+  arAging: ArAgingBucketsDto;
 }

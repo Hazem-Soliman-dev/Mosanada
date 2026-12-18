@@ -1,19 +1,21 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import {
-  ApiTags,
+  ApiBearerAuth,
   ApiOperation,
   ApiResponse,
-  ApiBearerAuth,
+  ApiTags,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { TenantId } from '../../common/decorators/tenant.decorator';
-import { ReportsService } from './reports.service';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import {
   BalanceSheetQueryDto,
   BalanceSheetResponseDto,
   IncomeStatementQueryDto,
   IncomeStatementResponseDto,
+  SaasMetricsResponseDto,
+  TrialBalanceResponseDto,
 } from './dto/reports.dto';
+import { ReportsService } from './reports.service';
 
 @ApiTags('Reports')
 @ApiBearerAuth()
@@ -59,5 +61,38 @@ export class ReportsController {
     @Query() query: BalanceSheetQueryDto,
   ) {
     return this.reportsService.getBalanceSheet(tenantId, query.asOfDate);
+  }
+
+  @Get('trial-balance')
+  @ApiOperation({
+    summary: 'Trial balance',
+    description:
+      'Lists cumulative debits, credits, and balances per account as of a date, verifying Total Debits === Total Credits.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Trial balance',
+    type: TrialBalanceResponseDto,
+  })
+  async trialBalance(
+    @TenantId() tenantId: string,
+    @Query() query: BalanceSheetQueryDto,
+  ) {
+    return this.reportsService.getTrialBalance(tenantId, query.asOfDate);
+  }
+
+  @Get('saas-metrics')
+  @ApiOperation({
+    summary: 'SaaS & AR aging metrics',
+    description:
+      'Returns MRR, ARR, subscription breakdown, churn rate, and Accounts Receivable aging buckets.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'SaaS metrics',
+    type: SaasMetricsResponseDto,
+  })
+  async saasMetrics(@TenantId() tenantId: string) {
+    return this.reportsService.getSaasMetrics(tenantId);
   }
 }
